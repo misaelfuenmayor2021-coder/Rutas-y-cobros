@@ -58,6 +58,7 @@
       margin-right: 4px; box-shadow: 0 0 8px var(--green-bright);
     }
     .sync-dot.syncing { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+    .sync-dot.offline { background: var(--red); box-shadow: 0 0 8px var(--red); }
 
     /* Container & Cards */
     .container { max-width: 760px; margin: 0 auto; padding: 14px; }
@@ -66,6 +67,14 @@
       border-radius: 14px; padding: 14px; margin-bottom: 12px;
     }
     .card-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+    /* Alert Banner */
+    .alert-banner {
+      background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fde68a; border-radius: 10px; padding: 10px 12px; font-size: 12px; margin-bottom: 12px;
+      line-height: 1.4;
+    }
+    .alert-banner strong { color: #fbbf24; }
 
     /* Tabs */
     .tabs {
@@ -117,7 +126,6 @@
     }
     .input:focus, .select:focus, .textarea:focus { border-color: var(--green); }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 
     /* Pills & Lists */
     .pill {
@@ -178,6 +186,7 @@
       <div class="bcv-pill" onclick="promptBcvRate()" title="Toca para actualizar tasa BCV">
         BCV: <span id="bcvDisplay">Bs. 0.00</span>
       </div>
+      <button id="btnConfigDb" class="btn btn-sm" onclick="openConfigSupabaseModal()" title="Configurar URL y Clave Supabase">⚙️</button>
       <button id="btnForceSync" class="btn btn-sm" onclick="forceFullSync()" title="Sincronizar ahora">↻</button>
       <button id="btnLogout" class="btn btn-sm btn-danger hidden" onclick="logout()">Salir</button>
     </div>
@@ -185,11 +194,16 @@
 
   <!-- LOGIN VIEW -->
   <main id="loginView" class="container" style="max-width:440px; padding-top:24px;">
+    <div id="apiKeyWarningBanner" class="alert-banner hidden">
+      <strong>⚠️ Clave API de Supabase incompleta o sin verificar:</strong><br/>
+      La clave <code>anon public</code> actual tiene formato recortado y provoca <em>"Failed to fetch"</em>. Toca el botón <strong>⚙️ Configurar Supabase</strong> abajo y pega tu clave completa desde <em>Project Settings → API</em>.
+    </div>
+
     <div class="card">
       <div style="text-align:center; margin-bottom:14px;">
         <div class="brand-icon" style="width:48px; height:48px; margin:0 auto 8px; font-size:20px;">CR</div>
         <h2 style="font-size:18px; font-weight:800;">Acceso al Sistema</h2>
-        <p style="font-size:12px; color:var(--muted);">Fitocosmética y Perfumes al 100% — Tiempo Real</p>
+        <p style="font-size:12px; color:var(--muted);">Fitocosmética y Perfumes al 100% — Tiempo Real + Offline</p>
       </div>
 
       <div class="tabs">
@@ -224,11 +238,17 @@
         </div>
         <button type="submit" class="btn btn-primary btn-block">Entrar a Mi Ruta</button>
       </form>
+
+      <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border); display:flex; gap:6px;">
+        <button type="button" class="btn btn-sm btn-blue" style="flex:1;" onclick="openConfigSupabaseModal()">⚙️ Configurar Supabase</button>
+        <button type="button" class="btn btn-sm btn-amber" style="flex:1;" onclick="enterOfflineFallback()">📴 Modo Calle (Sin Internet)</button>
+      </div>
     </div>
   </main>
 
   <!-- MASTER DASHBOARD -->
   <main id="masterView" class="container hidden">
+    <div id="offlineQueueBannerMaster" class="alert-banner hidden"></div>
     <div class="tabs">
       <button class="tab-btn active" data-mtab="resumen" onclick="switchMasterTab('resumen')">📊 Resumen y Caja</button>
       <button class="tab-btn" data-mtab="clientes" onclick="switchMasterTab('clientes')">👥 Clientes y Saldos</button>
@@ -341,6 +361,7 @@
 
   <!-- COBRADOR DASHBOARD -->
   <main id="cobradorView" class="container hidden">
+    <div id="offlineQueueBannerCobrador" class="alert-banner hidden"></div>
     <div class="tabs">
       <button class="tab-btn active" data-ctab="clientes" onclick="switchCobradorTab('clientes')">👥 Mis Clientes y Ruta</button>
       <button class="tab-btn" data-ctab="inventario" onclick="switchCobradorTab('inventario')">📦 Mi Inventario</button>
@@ -352,7 +373,7 @@
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
         <div>
           <h3 id="cRutaTitulo" style="font-size:16px; font-weight:800;">Ruta Asignada</h3>
-          <span style="font-size:11px; color:var(--muted);">Marcadores sincronizados en tiempo real</span>
+          <span style="font-size:11px; color:var(--muted);">Marcadores sincronizados en tiempo real + caché offline</span>
         </div>
         <button class="btn btn-sm btn-primary" onclick="openNuevoClienteModal('cobrador')">+ Nuevo Cliente</button>
       </div>
@@ -478,18 +499,86 @@
 <script>
 /**
  * ============================================================================
- * CONTROL RUTAS v10 — ARQUITECTURA DE SINCRONIZACIÓN TOTAL EN TIEMPO REAL
+ * CONTROL RUTAS v10 — ARQUITECTURA DE SINCRONIZACIÓN TOTAL + MODO OFFLINE CALLE
  * ============================================================================
- * 1. Fuente única de verdad en Supabase (cero cachés fantasmas de saldos).
- * 2. Realtime WebSocket + Polling de respaldo para sincronizar Máster y Cobrador.
- * 3. Unidades de medida múltiples: und, g, kg, ml, L, oz, m.
- * 4. Rendición de cuentas con foto/capture de voucher, descuento automático de
- *    comisión y cálculo de reintegro cuando el cliente deposita a la empresa.
  */
 
-const SUPABASE_URL = 'https://zswxuzgkyzbyvznuzmbl.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inpzd3h1emdrelpieXZ6bnV6bWJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDE5MTQwOTQsImV4cCI6MjA1NzQ5MDA5NH0.x8i6bU7n5C2c5p_u_f8L_R9sL7o9d3p6b_h9w7a4k2E';
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const DEFAULT_SUPABASE_URL = 'https://zswxuzgkyzbyvznuzmbl.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inpzd3h1emdrelpieXZ6bnV6bWJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDE5MTQwOTQsImV4cCI6MjA1NzQ5MDA5NH0.x8i6bU7n5C2c5p_u_f8L_R9sL7o9d3p6b_h9w7a4k2E';
+
+let SUPABASE_URL = localStorage.getItem('cr_sb_url') || DEFAULT_SUPABASE_URL;
+let SUPABASE_ANON_KEY = localStorage.getItem('cr_sb_anon_key') || DEFAULT_SUPABASE_ANON_KEY;
+let sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+function isJwtSignatureSuspicious(key) {
+  if (!key) return true;
+  const parts = String(key).trim().split('.');
+  if (parts.length !== 3) return true;
+  // Una firma HMAC-SHA256 base64url válida tiene exactamente 43 caracteres
+  return parts[2].length < 40;
+}
+
+function checkApiKeyBanner() {
+  const banner = document.getElementById('apiKeyWarningBanner');
+  if (!banner) return;
+  if (isJwtSignatureSuspicious(SUPABASE_ANON_KEY)) {
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+}
+
+function openConfigSupabaseModal() {
+  openModal(`
+    <div class="modal-head">
+      <h3>⚙️ Configuración de Conexión Supabase</h3>
+      <button class="btn btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <p style="font-size:12px; color:var(--muted); margin-bottom:10px; line-height:1.4;">
+      Copia estos dos valores desde tu consola de Supabase en <strong>Project Settings → API</strong>. Se guardan de forma segura en este dispositivo.
+    </p>
+    <form onsubmit="saveSupabaseConfig(event)">
+      <div class="form-group">
+        <label class="form-label">Project URL</label>
+        <input id="cfgSbUrl" type="url" class="input" value="${SUPABASE_URL}" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Project API Key (anon / public)</label>
+        <textarea id="cfgSbKey" rows="4" class="textarea" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." required>${SUPABASE_ANON_KEY}</textarea>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn" style="flex:1;" onclick="resetSupabaseConfig()">Restaurar defecto</button>
+        <button type="submit" class="btn btn-primary" style="flex:2;">Guardar y Reconectar</button>
+      </div>
+    </form>
+  `);
+}
+
+async function saveSupabaseConfig(e) {
+  e.preventDefault();
+  const url = document.getElementById('cfgSbUrl').value.trim();
+  const key = document.getElementById('cfgSbKey').value.trim();
+  localStorage.setItem('cr_sb_url', url);
+  localStorage.setItem('cr_sb_anon_key', key);
+  SUPABASE_URL = url;
+  SUPABASE_ANON_KEY = key;
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  checkApiKeyBanner();
+  closeModal();
+  initRealtimeSync();
+  await loadAllData(false);
+}
+
+async function resetSupabaseConfig() {
+  localStorage.removeItem('cr_sb_url');
+  localStorage.removeItem('cr_sb_anon_key');
+  SUPABASE_URL = DEFAULT_SUPABASE_URL;
+  SUPABASE_ANON_KEY = DEFAULT_SUPABASE_ANON_KEY;
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  checkApiKeyBanner();
+  closeModal();
+  await loadAllData(false);
+}
 
 const UNIDADES_MEDIDA = [
   { code: 'und', label: 'Unidades (und)' },
@@ -501,10 +590,14 @@ const UNIDADES_MEDIDA = [
   { code: 'm',   label: 'Metros (m)' }
 ];
 
+const CACHE_DATA_KEY = 'cr_v10_offline_snapshot';
+const QUEUE_KEY = 'cr_v10_offline_queue';
+
 const state = {
   role: null, // 'master' | 'cobrador'
   masterUser: null,
   cobrador: null,
+  isOfflineSession: false,
   bcvRate: parseFloat(localStorage.getItem('cr_bcv_rate') || '934.30') || 934.30,
   rutas: [],
   usuarios: [],
@@ -520,6 +613,103 @@ const state = {
   syncTimer: null
 };
 
+// -------------------- CACHÉ OFFLINE Y COLA DE OPERACIONES --------------------
+function saveOfflineSnapshot() {
+  try {
+    const snap = {
+      ts: Date.now(),
+      rutas: state.rutas,
+      usuarios: state.usuarios,
+      clientes: state.clientes,
+      inventarioBase: state.inventarioBase,
+      inventarioAsignado: state.inventarioAsignado,
+      pagos: state.pagos,
+      visitas: state.visitas,
+      movimientos: state.movimientos,
+      rendiciones: state.rendiciones
+    };
+    localStorage.setItem(CACHE_DATA_KEY, JSON.stringify(snap));
+  } catch (e) {}
+}
+
+function loadOfflineSnapshot() {
+  try {
+    const raw = localStorage.getItem(CACHE_DATA_KEY);
+    if (!raw) return false;
+    const snap = JSON.parse(raw);
+    state.rutas = snap.rutas || [];
+    state.usuarios = snap.usuarios || [];
+    state.clientes = snap.clientes || [];
+    state.inventarioBase = snap.inventarioBase || [];
+    state.inventarioAsignado = snap.inventarioAsignado || [];
+    state.pagos = snap.pagos || [];
+    state.visitas = snap.visitas || [];
+    state.movimientos = snap.movimientos || [];
+    state.rendiciones = snap.rendiciones || [];
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function getOfflineQueue() {
+  try {
+    return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+  } catch (e) {
+    return [];
+  }
+}
+
+function enqueueOfflineOp(op) {
+  const q = getOfflineQueue();
+  q.push({ id: Date.now() + '_' + Math.random().toString(36).slice(2, 7), ts: new Date().toISOString(), ...op });
+  localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+  updateOfflineQueueBanners();
+}
+
+function updateOfflineQueueBanners() {
+  const q = getOfflineQueue();
+  const msg = q.length > 0
+    ? `📴 <strong>Modo Calle / Pendientes por subir:</strong> Tienes <strong>${q.length}</strong> operación(es) guardadas localmente. Se sincronizarán automáticamente en cuanto haya internet.`
+    : '';
+  ['offlineQueueBannerMaster', 'offlineQueueBannerCobrador'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (q.length > 0) {
+      el.innerHTML = msg;
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+    }
+  });
+}
+
+async function flushOfflineQueue() {
+  if (!navigator.onLine) return;
+  const q = getOfflineQueue();
+  if (q.length === 0) return;
+
+  const remaining = [];
+  for (const item of q) {
+    try {
+      if (item.action === 'update') {
+        const { error } = await safeUpdate(item.table, item.recordId, item.payload);
+        if (error) remaining.push(item);
+      } else if (item.action === 'insert') {
+        const { error } = await safeInsert(item.table, item.payload);
+        if (error) remaining.push(item);
+      }
+    } catch (e) {
+      remaining.push(item);
+    }
+  }
+  localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+  updateOfflineQueueBanners();
+  if (remaining.length < q.length) {
+    showToast(`✅ ${q.length - remaining.length} operación(es) offline sincronizadas`);
+  }
+}
+
 // -------------------- UTILIDADES --------------------
 function showToast(msg, isError = false) {
   const el = document.getElementById('toast');
@@ -528,13 +718,14 @@ function showToast(msg, isError = false) {
   el.style.borderColor = isError ? '#ef4444' : '#10b981';
   el.classList.remove('hidden');
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3400);
+  window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3800);
 }
 
-function setSyncStatus(syncing) {
+function setSyncStatus(mode) {
   const dot = document.getElementById('syncDot');
-  if (syncing) dot.classList.add('syncing');
-  else dot.classList.remove('syncing');
+  dot.classList.remove('syncing', 'offline');
+  if (mode === 'syncing') dot.classList.add('syncing');
+  else if (mode === 'offline') dot.classList.add('offline');
 }
 
 function fmtUsd(val) {
@@ -587,14 +778,8 @@ function promptBcvRate() {
 // -------------------- LECTURA ÚNICA DE SALDO Y METADATOS --------------------
 function getClienteSaldo(c) {
   if (!c) return 0;
-  // Prioridad 1: Etiqueta explícita sincronizada [SALDO:XX.XX] en notas (si existe y es más reciente)
   const notas = String(c.notas || '');
   const match = notas.match(/\[SALDO:([0-9]+(?:\.[0-9]+)?)\]/i);
-  if (match && c.saldo_pendiente !== undefined && c.saldo_pendiente !== null) {
-    // Si ambas existen, usamos saldo_pendiente directamente como fuente numérica principal
-    // y siempre actualizamos AMBAS al guardar para que nunca diverjan.
-    return Math.max(0, Number(c.saldo_pendiente) || 0);
-  }
   if (c.saldo_pendiente !== undefined && c.saldo_pendiente !== null) {
     return Math.max(0, Number(c.saldo_pendiente) || 0);
   }
@@ -610,49 +795,85 @@ function getProductoUnidad(p) {
   return m ? m[1] : 'und';
 }
 
-// -------------------- MUTACIONES SEGURAS CON AUTO-ADAPTACIÓN --------------------
+// -------------------- MUTACIONES SEGURAS CON RESPALDO OFFLINE --------------------
 async function safeInsert(table, payload) {
+  if (!navigator.onLine) {
+    enqueueOfflineOp({ action: 'insert', table, payload });
+    return { data: [{ id: 'local_' + Date.now(), ...payload }], error: null, offline: true };
+  }
   let clean = { ...payload };
   for (let attempt = 0; attempt < 6; attempt++) {
-    const { data, error } = await sb.from(table).insert(clean).select();
-    if (!error) return { data, error: null };
-    const msg = error.message || '';
-    // Si una columna opcional no existe en el esquema, la omitimos y reintentamos
-    const colMatch = msg.match(/Could not find the '([^']+)' column/i) || msg.match(/column "([^"]+)" of relation/i);
-    if (colMatch && colMatch[1] in clean) {
-      delete clean[colMatch[1]];
-      continue;
+    try {
+      const { data, error } = await sb.from(table).insert(clean).select();
+      if (!error) return { data, error: null };
+      const msg = error.message || '';
+      const colMatch = msg.match(/Could not find the '([^']+)' column/i) || msg.match(/column "([^"]+)" of relation/i);
+      if (colMatch && colMatch[1] in clean) {
+        delete clean[colMatch[1]];
+        continue;
+      }
+      if (msg.includes('invalid input syntax for type bigint') && 'usuario_id' in clean) {
+        clean.usuario_id = null;
+        continue;
+      }
+      if (msg.toLowerCase().includes('failed to fetch')) {
+        enqueueOfflineOp({ action: 'insert', table, payload: clean });
+        return { data: [{ id: 'local_' + Date.now(), ...clean }], error: null, offline: true };
+      }
+      return { data: null, error };
+    } catch (netErr) {
+      enqueueOfflineOp({ action: 'insert', table, payload: clean });
+      return { data: [{ id: 'local_' + Date.now(), ...clean }], error: null, offline: true };
     }
-    // Si hay conflicto de tipo UUID vs BIGINT en usuario_id
-    if (msg.includes('invalid input syntax for type bigint') && 'usuario_id' in clean) {
-      clean.usuario_id = null;
-      continue;
-    }
-    return { data: null, error };
   }
   return { data: null, error: { message: 'No se pudo insertar en ' + table } };
 }
 
 async function safeUpdate(table, id, payload) {
+  if (!navigator.onLine || String(id).startsWith('local_')) {
+    enqueueOfflineOp({ action: 'update', table, recordId: id, payload });
+    return { data: [{ id, ...payload }], error: null, offline: true };
+  }
   let clean = { ...payload };
   for (let attempt = 0; attempt < 6; attempt++) {
-    const { data, error } = await sb.from(table).update(clean).eq('id', id).select();
-    if (!error) return { data, error: null };
-    const msg = error.message || '';
-    const colMatch = msg.match(/Could not find the '([^']+)' column/i) || msg.match(/column "([^"]+)" of relation/i);
-    if (colMatch && colMatch[1] in clean) {
-      delete clean[colMatch[1]];
-      continue;
+    try {
+      const { data, error } = await sb.from(table).update(clean).eq('id', id).select();
+      if (!error) return { data, error: null };
+      const msg = error.message || '';
+      const colMatch = msg.match(/Could not find the '([^']+)' column/i) || msg.match(/column "([^"]+)" of relation/i);
+      if (colMatch && colMatch[1] in clean) {
+        delete clean[colMatch[1]];
+        continue;
+      }
+      if (msg.toLowerCase().includes('failed to fetch')) {
+        enqueueOfflineOp({ action: 'update', table, recordId: id, payload: clean });
+        return { data: [{ id, ...clean }], error: null, offline: true };
+      }
+      return { data: null, error };
+    } catch (netErr) {
+      enqueueOfflineOp({ action: 'update', table, recordId: id, payload: clean });
+      return { data: [{ id, ...clean }], error: null, offline: true };
     }
-    return { data: null, error };
   }
   return { data: null, error: { message: 'No se pudo actualizar ' + table } };
 }
 
 // -------------------- CARGA DE DATOS EN VIVO DESDE SUPABASE --------------------
 async function loadAllData(silent = true) {
-  setSyncStatus(true);
+  if (!navigator.onLine) {
+    setSyncStatus('offline');
+    loadOfflineSnapshot();
+    populateCobradorSelect();
+    renderAll();
+    updateOfflineQueueBanners();
+    if (!silent) showToast('Sin conexión: mostrando datos guardados en el dispositivo', true);
+    return;
+  }
+
+  setSyncStatus('syncing');
   try {
+    await flushOfflineQueue();
+
     const [
       resRutas,
       resUsuarios,
@@ -675,6 +896,11 @@ async function loadAllData(silent = true) {
       sb.from('movimientos_inventario').select('*').order('created_at', { ascending: false }).limit(400)
     ]);
 
+    const firstError = [resRutas, resUsuarios, resClientes, resInvBase].find(r => r.error)?.error;
+    if (firstError) {
+      throw new Error(firstError.message);
+    }
+
     state.rutas = resRutas.data || [];
     state.clientes = resClientes.data || [];
     state.inventarioBase = resInvBase.data || [];
@@ -683,7 +909,6 @@ async function loadAllData(silent = true) {
     state.visitas = resVisitas.data || [];
     state.movimientos = resMovs.data || [];
 
-    // Unificar catálogo de cobradores combinando Usuarios + usuarios_ruta
     const uList = resUsuarios.data || [];
     const urList = resUsuariosRuta.data || [];
     const mergedUsers = [];
@@ -724,7 +949,6 @@ async function loadAllData(silent = true) {
 
     state.usuarios = mergedUsers;
 
-    // Extraer rendiciones de cuentas guardadas en movimientos_inventario (tipo RENDICION|...)
     state.rendiciones = state.movimientos
       .filter(m => String(m.tipo_movimiento || '').startsWith('RENDICION|'))
       .map(m => {
@@ -738,7 +962,9 @@ async function loadAllData(silent = true) {
       })
       .filter(Boolean);
 
+    saveOfflineSnapshot();
     populateCobradorSelect();
+
     if (state.cobrador) {
       const freshCob = state.usuarios.find(u =>
         String(u.id) === String(state.cobrador.id) || normalizeStr(u.nombre) === normalizeStr(state.cobrador.nombre)
@@ -746,13 +972,17 @@ async function loadAllData(silent = true) {
       if (freshCob) state.cobrador = freshCob;
     }
 
+    setSyncStatus('online');
     renderAll();
+    updateOfflineQueueBanners();
     if (!silent) showToast('Datos sincronizados al 100%');
   } catch (err) {
     console.error('Error sincronizando:', err);
-    if (!silent) showToast('Error de red al sincronizar', true);
-  } finally {
-    setSyncStatus(false);
+    setSyncStatus('offline');
+    loadOfflineSnapshot();
+    populateCobradorSelect();
+    renderAll();
+    if (!silent) showToast('Error de conexión con Supabase: ' + err.message, true);
   }
 }
 
@@ -776,7 +1006,7 @@ function initRealtimeSync() {
 
   clearInterval(state.syncTimer);
   state.syncTimer = setInterval(() => {
-    if (state.role) loadAllData(true);
+    if (state.role && navigator.onLine) loadAllData(true);
   }, 15000);
 }
 
@@ -791,7 +1021,6 @@ function getCobradorDailyStats(cob) {
   let cobradoDirectoEmpresaHoy = 0;
   let opsCount = 0;
 
-  // 1. Revisar pagos registrados hoy
   const pagosHoy = state.pagos.filter(p => isToday(p.created_at));
   pagosHoy.forEach(p => {
     const nota = String(p.notas || p.metodo_pago || '');
@@ -808,7 +1037,6 @@ function getCobradorDailyStats(cob) {
     }
   });
 
-  // 2. Revisar ventas/pedidos registrados hoy en visitas_pedidos
   const visitasHoy = state.visitas.filter(v => isToday(v.created_at));
   visitasHoy.forEach(v => {
     const nota = String(v.notas || v.resultado || '');
@@ -820,7 +1048,6 @@ function getCobradorDailyStats(cob) {
     }
   });
 
-  // 3. Respaldo desde movimientos_inventario (OP_LOG|...) por si alguna tabla tuvo restricción
   const movLogsHoy = state.movimientos.filter(m =>
     isToday(m.created_at) && String(m.tipo_movimiento || '').startsWith('OP_LOG|')
   );
@@ -828,7 +1055,6 @@ function getCobradorDailyStats(cob) {
     try {
       const log = JSON.parse(String(m.tipo_movimiento).slice('OP_LOG|'.length));
       if (normalizeStr(log.cobrador) === cobNameNorm) {
-        // Evitar doble conteo si ya vino en pagos/visitas
         if (pagosHoy.length === 0 && log.cobrado > 0) {
           if (log.destino === 'empresa') cobradoDirectoEmpresaHoy += Number(log.cobrado);
           else cobradoManoHoy += Number(log.cobrado);
@@ -844,10 +1070,6 @@ function getCobradorDailyStats(cob) {
   const cobradoTotalHoy = cobradoManoHoy + cobradoDirectoEmpresaHoy;
   const baseComision = cobradoTotalHoy > 0 ? cobradoTotalHoy : ventasHoy;
   const comisionGanada = +(baseComision * (comPct / 100)).toFixed(2);
-
-  // Balance neto:
-  // Si el cobrador cobró en mano $100 y su comisión total es $10 -> debe transferir $90 a la empresa.
-  // Si el cliente depositó $100 directo a la empresa y el cobrador cobró $0 en mano -> la empresa le debe reintegrar $10 al cobrador.
   const neto = +(cobradoManoHoy - comisionGanada).toFixed(2);
 
   return {
@@ -889,14 +1111,25 @@ async function handleMasterLogin(e) {
   e.preventDefault();
   const email = document.getElementById('masterEmail').value.trim();
   const password = document.getElementById('masterPass').value;
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) {
-    showToast('Credenciales incorrectas: ' + error.message, true);
-    return;
+
+  try {
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) {
+      if (error.message.toLowerCase().includes('failed to fetch')) {
+        showToast('Error de red o API Key inválida ("Failed to fetch"). Revisa ⚙️ Configurar Supabase.', true);
+      } else {
+        showToast('Credenciales incorrectas: ' + error.message, true);
+      }
+      return;
+    }
+    localStorage.setItem('cr_last_master_email', email);
+    state.role = 'master';
+    state.isOfflineSession = false;
+    state.masterUser = data.user;
+    enterApp();
+  } catch (err) {
+    showToast('Fallo de conexión: ' + (err.message || 'Failed to fetch') + '. Revisa ⚙️ Configurar Supabase.', true);
   }
-  state.role = 'master';
-  state.masterUser = data.user;
-  enterApp();
 }
 
 function handleCobradorLogin(e) {
@@ -908,8 +1141,22 @@ function handleCobradorLogin(e) {
   if (String(cob.pin) !== pin) return showToast('PIN incorrecto', true);
 
   state.role = 'cobrador';
+  state.isOfflineSession = !navigator.onLine;
   state.cobrador = cob;
   enterApp();
+}
+
+function enterOfflineFallback() {
+  const hasCache = loadOfflineSnapshot();
+  if (!hasCache && state.clientes.length === 0) {
+    showToast('Aún no hay datos guardados en caché local. Conéctate una vez primero.', true);
+    return;
+  }
+  state.role = 'master';
+  state.isOfflineSession = true;
+  state.masterUser = { email: localStorage.getItem('cr_last_master_email') || 'Modo Calle Offline' };
+  enterApp();
+  showToast('Entraste en Modo Calle (Sin Internet). Los cambios se subirán al reconectar.');
 }
 
 function enterApp() {
@@ -919,22 +1166,25 @@ function enterApp() {
   if (state.role === 'master') {
     document.getElementById('masterView').classList.remove('hidden');
     document.getElementById('cobradorView').classList.add('hidden');
-    document.getElementById('topRoleBadge').textContent = 'MÁSTER';
+    document.getElementById('topRoleBadge').textContent = state.isOfflineSession ? 'MÁSTER OFFLINE' : 'MÁSTER';
     document.getElementById('topUserSub').textContent = state.masterUser?.email || 'Administración Central';
   } else {
     document.getElementById('cobradorView').classList.remove('hidden');
     document.getElementById('masterView').classList.add('hidden');
-    document.getElementById('topRoleBadge').textContent = 'COBRADOR';
+    document.getElementById('topRoleBadge').textContent = state.isOfflineSession ? 'COBRADOR OFFLINE' : 'COBRADOR';
     document.getElementById('topUserSub').textContent = state.cobrador.nombre;
   }
   loadAllData(true);
 }
 
 async function logout() {
-  if (state.role === 'master') await sb.auth.signOut();
+  if (state.role === 'master' && navigator.onLine) {
+    try { await sb.auth.signOut(); } catch (e) {}
+  }
   state.role = null;
   state.masterUser = null;
   state.cobrador = null;
+  state.isOfflineSession = false;
   document.getElementById('masterView').classList.add('hidden');
   document.getElementById('cobradorView').classList.add('hidden');
   document.getElementById('loginView').classList.remove('hidden');
@@ -963,6 +1213,7 @@ function switchCobradorTab(tab) {
 // -------------------- RENDERIZADO GLOBAL --------------------
 function renderAll() {
   updateBcvUI();
+  updateOfflineQueueBanners();
   if (state.role === 'master') {
     renderMasterResumen();
     renderMasterClientes();
@@ -987,7 +1238,6 @@ function renderMasterResumen() {
     totalNeto += (st.cobradoTotalHoy - st.comisionGanada);
     const ruta = state.rutas.find(r => String(r.id) === String(cob.ruta_id));
 
-    // Mercancía en poder del cobrador
     const asigList = state.inventarioAsignado.filter(a =>
       String(a.usuario_id) === String(cob.id) || String(a.usuario_id) === String(cob.urId)
     );
@@ -1021,7 +1271,6 @@ function renderMasterResumen() {
 
   document.getElementById('mLiquidacionCobradores').innerHTML = htmlLiq || '<p style="color:var(--muted); font-size:13px;">No hay cobradores registrados.</p>';
 
-  // Cuentas por cobrar globales
   const totalPorCobrar = state.clientes.reduce((acc, c) => acc + getClienteSaldo(c), 0);
   document.getElementById('mKpiRecaudado').textContent = fmtUsd(totalRecaudado);
   document.getElementById('mKpiRecaudadoBs').textContent = fmtBs(totalRecaudado);
@@ -1033,7 +1282,6 @@ function renderMasterResumen() {
   const clientesConDeuda = state.clientes.filter(c => getClienteSaldo(c) > 0).length;
   document.getElementById('mKpiUnidadesCalle').textContent = `${clientesConDeuda} clientes con saldo`;
 
-  // Últimos movimientos de hoy
   const pagosHoy = state.pagos.filter(p => isToday(p.created_at));
   document.getElementById('mUltimosMovimientos').innerHTML = pagosHoy.length
     ? pagosHoy.map(p => {
@@ -1083,9 +1331,9 @@ function renderMasterClientes() {
           </span>
         </div>
         <div class="list-item-actions">
-          <button class="btn btn-sm btn-primary" onclick="openOperacionModal(${c.id})">🛒 Despachar / Cobrar</button>
-          <button class="btn btn-sm" onclick="openEditarClienteModal(${c.id})">✏️ Editar / Ajustar Saldo</button>
-          <button class="btn btn-sm btn-danger" onclick="eliminarCliente(${c.id})">🗑️ Eliminar</button>
+          <button class="btn btn-sm btn-primary" onclick="openOperacionModal('${c.id}')">🛒 Despachar / Cobrar</button>
+          <button class="btn btn-sm" onclick="openEditarClienteModal('${c.id}')">✏️ Editar / Ajustar Saldo</button>
+          <button class="btn btn-sm btn-danger" onclick="eliminarCliente('${c.id}')">🗑️ Eliminar</button>
         </div>
       </div>
     `;
@@ -1105,7 +1353,7 @@ function renderMasterInventario() {
           <span class="pill pill-green">Stock: ${fmtQty(p.stock_actual ?? p.cantidad ?? 0, um)}</span>
         </div>
         <div class="list-item-actions">
-          <button class="btn btn-sm" onclick="openProductoModal(${p.id})">✏️ Editar Producto / Unidad</button>
+          <button class="btn btn-sm" onclick="openProductoModal('${p.id}')">✏️ Editar Producto / Unidad</button>
         </div>
       </div>
     `;
@@ -1134,7 +1382,7 @@ function renderMasterRendiciones() {
       ${r.voucherImg ? `<img src="${r.voucherImg}" class="voucher-thumb" alt="Voucher" />` : '<div style="font-size:11px; color:var(--muted);">Sin imagen adjunta</div>'}
       ${r.estado !== 'aprobado' ? `
         <div class="list-item-actions">
-          <button class="btn btn-sm btn-primary" onclick="aprobarRendicion(${r.dbId})">✅ Aprobar y Validar Cierre</button>
+          <button class="btn btn-sm btn-primary" onclick="aprobarRendicion('${r.dbId}')">✅ Aprobar y Validar Cierre</button>
         </div>
       ` : ''}
     </div>
@@ -1152,7 +1400,7 @@ function renderMasterCobradores() {
             <strong>${c.nombre}</strong>
             <div style="font-size:11px; color:var(--muted);">Ruta: ${ruta ? ruta.nombre : 'Sin asignar'} • PIN: ${c.pin} • Comisión: ${c.comision_pct}%</div>
           </div>
-          <button class="btn btn-sm" onclick="openEditarCobradorModal(${c.id})">✏️ Configurar</button>
+          <button class="btn btn-sm" onclick="openEditarCobradorModal('${c.id}')">✏️ Configurar</button>
         </div>
       </div>
     `;
@@ -1175,7 +1423,6 @@ function renderCobradorDashboard() {
 
   renderCobradorClientes();
 
-  // Mi Inventario
   const misAsig = state.inventarioAsignado.filter(a =>
     (String(a.usuario_id) === String(cob.id) || String(a.usuario_id) === String(cob.urId)) && Number(a.cantidad) > 0
   );
@@ -1194,7 +1441,6 @@ function renderCobradorDashboard() {
     `;
   }).join('') || '<p style="color:var(--muted); font-size:13px;">No tienes mercancía asignada actualmente.</p>';
 
-  // Pestaña Rendición de Cuentas
   document.getElementById('cRendComisionBadge').textContent = `Comisión: ${stats.comPct}%`;
   document.getElementById('rCobradoMano').textContent = fmtUsd(stats.cobradoManoHoy);
   document.getElementById('rCobradoEmpresa').textContent = fmtUsd(stats.cobradoDirectoEmpresaHoy);
@@ -1229,7 +1475,6 @@ function renderCobradorDashboard() {
 function renderCobradorClientes() {
   const cob = state.cobrador;
   const q = normalizeStr(document.getElementById('cSearchCliente').value);
-  // Mostrar clientes de su ruta + cualquier cliente que busque por nombre para evitar bloqueos cruzados
   const list = state.clientes.filter(c => {
     const matchQ = !q || normalizeStr(c.nombre).includes(q) || normalizeStr(c.telefono).includes(q);
     if (q) return matchQ;
@@ -1252,8 +1497,8 @@ function renderCobradorClientes() {
           </div>
         </div>
         <div class="list-item-actions">
-          <button class="btn btn-sm btn-primary" onclick="openOperacionModal(${c.id})">🛒 Despachar / Cobrar</button>
-          <button class="btn btn-sm" onclick="openEditarClienteModal(${c.id})">✏️ Editar</button>
+          <button class="btn btn-sm btn-primary" onclick="openOperacionModal('${c.id}')">🛒 Despachar / Cobrar</button>
+          <button class="btn btn-sm" onclick="openEditarClienteModal('${c.id}')">✏️ Editar</button>
         </div>
       </div>
     `;
@@ -1270,7 +1515,6 @@ function closeModal() {
   document.getElementById('modalBackdrop').classList.add('hidden');
 }
 
-// 1. Modal Despachar / Cobrar (Sincroniza saldo_pendiente + notas + pagos + visitas + inventario)
 function openOperacionModal(clienteId) {
   const cli = state.clientes.find(c => String(c.id) === String(clienteId));
   if (!cli) return;
@@ -1288,7 +1532,7 @@ function openOperacionModal(clienteId) {
       <button class="btn btn-sm" onclick="closeModal()">✕</button>
     </div>
     <p style="font-size:12px; color:var(--amber); margin-bottom:10px;">Saldo pendiente actual: <strong>${fmtUsd(saldoActual)}</strong></p>
-    <form onsubmit="procesarOperacion(event, ${cli.id})">
+    <form onsubmit="procesarOperacion(event, '${cli.id}')">
       <div class="form-group">
         <label class="form-label">Producto a Despachar (Opcional)</label>
         <select id="opProdId" class="select" onchange="recalcOpTotal()">${prodOptions}</select>
@@ -1360,39 +1604,45 @@ async function procesarOperacion(e, clienteId) {
   const saldoPrevio = getClienteSaldo(cli);
   const nuevoSaldo = Math.max(0, +(saldoPrevio + venta - cobrado).toFixed(2));
 
-  // Actualizar saldo del cliente de forma atómica (columna numérica + etiqueta en notas)
   const notasLimpias = String(cli.notas || '').replace(/\[SALDO:[^\]]+\]/gi, '').trim();
   const nuevasNotas = `${notasLimpias} [SALDO:${nuevoSaldo.toFixed(2)}]`.trim();
+
+  // Actualización inmediata en memoria local (para respuesta instantánea incluso sin señal)
+  cli.saldo_pendiente = nuevoSaldo;
+  cli.notas = nuevasNotas;
 
   await safeUpdate('clientes', cli.id, {
     saldo_pendiente: nuevoSaldo,
     notas: nuevasNotas
   });
 
-  // Registrar cobro si cobrado > 0
   if (cobrado > 0) {
     const tagDestino = destino === 'empresa' ? '[DIRECTO_EMPRESA]' : '[EN_MANO]';
-    await safeInsert('pagos', {
+    const pagoObj = {
       cliente_id: cli.id,
       usuario_id: actorId,
       monto: cobrado,
       metodo_pago: `${metodo} • ${actorNombre}`,
-      notas: `${tagDestino} Cobrado por ${actorNombre}`
-    });
+      notas: `${tagDestino} Cobrado por ${actorNombre}`,
+      created_at: new Date().toISOString()
+    };
+    state.pagos.unshift(pagoObj);
+    await safeInsert('pagos', pagoObj);
   }
 
-  // Registrar venta/visita si venta > 0
   if (venta > 0) {
-    await safeInsert('visitas_pedidos', {
+    const visitaObj = {
       cliente_id: cli.id,
       usuario_id: actorId,
       monto_total: venta,
       resultado: 'Venta',
-      notas: `Despachado por ${actorNombre}`
-    });
+      notas: `Despachado por ${actorNombre}`,
+      created_at: new Date().toISOString()
+    };
+    state.visitas.unshift(visitaObj);
+    await safeInsert('visitas_pedidos', visitaObj);
   }
 
-  // Descontar inventario si se seleccionó producto
   if (prodId && cant > 0) {
     const prod = state.inventarioBase.find(p => String(p.id) === String(prodId));
     if (state.role === 'cobrador') {
@@ -1401,19 +1651,16 @@ async function procesarOperacion(e, clienteId) {
         (String(a.usuario_id) === String(state.cobrador.id) || String(a.usuario_id) === String(state.cobrador.urId))
       );
       if (asig) {
-        await safeUpdate('inventario_asignado', asig.id, {
-          cantidad: Math.max(0, +(Number(asig.cantidad) - cant).toFixed(2))
-        });
+        asig.cantidad = Math.max(0, +(Number(asig.cantidad) - cant).toFixed(2));
+        await safeUpdate('inventario_asignado', asig.id, { cantidad: asig.cantidad });
       }
     } else if (prod) {
       const actual = Number(prod.stock_actual ?? prod.cantidad ?? 0);
-      await safeUpdate('inventario', prod.id, {
-        stock_actual: Math.max(0, +(actual - cant).toFixed(2))
-      });
+      prod.stock_actual = Math.max(0, +(actual - cant).toFixed(2));
+      await safeUpdate('inventario', prod.id, { stock_actual: prod.stock_actual });
     }
   }
 
-  // Registro espejo infalible en movimientos_inventario
   await safeInsert('movimientos_inventario', {
     producto_id: prodId || (state.inventarioBase[0]?.id || null),
     tipo_movimiento: 'OP_LOG|' + JSON.stringify({
@@ -1428,12 +1675,13 @@ async function procesarOperacion(e, clienteId) {
     usuario_id: null
   });
 
+  saveOfflineSnapshot();
   closeModal();
-  await loadAllData(true);
-  showToast(`Operación sincronizada. Nuevo saldo de ${cli.nombre}: ${fmtUsd(nuevoSaldo)}`);
+  if (navigator.onLine) await loadAllData(true);
+  else renderAll();
+  showToast(`Operación guardada. Nuevo saldo de ${cli.nombre}: ${fmtUsd(nuevoSaldo)}`);
 }
 
-// 2. Modal Producto con Selector de Unidad de Medida (und, g, kg, ml, L, oz, m)
 function openProductoModal(prodId = null) {
   const p = prodId ? state.inventarioBase.find(x => String(x.id) === String(prodId)) : null;
   const currentUm = getProductoUnidad(p);
@@ -1447,7 +1695,7 @@ function openProductoModal(prodId = null) {
       <h3>${p ? 'Editar Producto' : 'Nuevo Producto en Inventario'}</h3>
       <button class="btn btn-sm" onclick="closeModal()">✕</button>
     </div>
-    <form onsubmit="guardarProducto(event, ${p ? p.id : 'null'})">
+    <form onsubmit="guardarProducto(event, ${p ? `'${p.id}'` : 'null'})">
       <div class="form-group">
         <label class="form-label">Nombre del Producto / Esencia / Mercancía</label>
         <input id="prodNombre" class="input" value="${p ? p.nombre : ''}" placeholder="Ej. Esencia Pura Chanel / Perfume 30ml" required />
@@ -1496,7 +1744,6 @@ async function guardarProducto(e, prodId) {
   showToast(`Producto guardado (${um})`);
 }
 
-// 3. Modal Asignar Mercancía a Cobrador
 function openAsignarMercanciaModal() {
   const cobOpts = state.usuarios.filter(u => normalizeStr(u.rol) !== 'master')
     .map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
@@ -1550,7 +1797,6 @@ async function asignarMercancia(e) {
   showToast('Mercancía asignada correctamente');
 }
 
-// 4. Modal Nuevo Cliente (con control anti-duplicados) y Editar Cliente
 function openNuevoClienteModal(origen) {
   const rutaOpts = state.rutas.map(r =>
     `<option value="${r.id}" ${state.cobrador && String(state.cobrador.ruta_id) === String(r.id) ? 'selected' : ''}>${r.nombre}</option>`
@@ -1592,7 +1838,6 @@ async function guardarNuevoCliente(e) {
   const ruta_id = document.getElementById('cliRuta').value || null;
   const saldo = parseFloat(document.getElementById('cliSaldo').value || '0');
 
-  // Control anti-duplicados
   const duplicado = state.clientes.find(c =>
     normalizeStr(c.nombre) === normalizeStr(nombre) ||
     (telefono && c.telefono && normalizeStr(c.telefono) === normalizeStr(telefono))
@@ -1602,16 +1847,22 @@ async function guardarNuevoCliente(e) {
     if (!seguir) return;
   }
 
-  await safeInsert('clientes', {
+  const nuevo = {
     nombre,
     telefono,
     ruta_id,
     saldo_pendiente: saldo,
     notas: `[SALDO:${saldo.toFixed(2)}]`
-  });
+  };
+  const res = await safeInsert('clientes', nuevo);
+  if (res.offline && res.data?.[0]) {
+    state.clientes.push(res.data[0]);
+    saveOfflineSnapshot();
+  }
 
   closeModal();
-  await loadAllData(true);
+  if (navigator.onLine) await loadAllData(true);
+  else renderAll();
   showToast('Cliente registrado y sincronizado');
 }
 
@@ -1627,7 +1878,7 @@ function openEditarClienteModal(clienteId) {
       <h3>Editar Cliente</h3>
       <button class="btn btn-sm" onclick="closeModal()">✕</button>
     </div>
-    <form onsubmit="actualizarCliente(event, ${c.id})">
+    <form onsubmit="actualizarCliente(event, '${c.id}')">
       <div class="form-group">
         <label class="form-label">Nombre</label>
         <input id="editCliNombre" class="input" value="${c.nombre}" required />
@@ -1660,16 +1911,28 @@ async function actualizarCliente(e, id) {
   const saldo = parseFloat(document.getElementById('editCliSaldo').value || '0');
 
   const notasLimpias = String(c?.notas || '').replace(/\[SALDO:[^\]]+\]/gi, '').trim();
+  const nuevasNotas = `${notasLimpias} [SALDO:${saldo.toFixed(2)}]`.trim();
+
+  if (c) {
+    c.nombre = nombre;
+    c.telefono = telefono;
+    c.ruta_id = ruta_id;
+    c.saldo_pendiente = saldo;
+    c.notas = nuevasNotas;
+    saveOfflineSnapshot();
+  }
+
   await safeUpdate('clientes', id, {
     nombre,
     telefono,
     ruta_id,
     saldo_pendiente: saldo,
-    notas: `${notasLimpias} [SALDO:${saldo.toFixed(2)}]`.trim()
+    notas: nuevasNotas
   });
 
   closeModal();
-  await loadAllData(true);
+  if (navigator.onLine) await loadAllData(true);
+  else renderAll();
   showToast('Ficha de cliente unificada al 100%');
 }
 
@@ -1680,7 +1943,6 @@ async function eliminarCliente(id) {
   showToast('Cliente eliminado');
 }
 
-// 5. Cobradores y Rutas
 function openNuevaRutaModal() {
   openModal(`
     <div class="modal-head"><h3>Nueva Ruta</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
@@ -1735,7 +1997,7 @@ function openEditarCobradorModal(id) {
   const rutaOpts = state.rutas.map(r => `<option value="${r.id}" ${String(c.ruta_id) === String(r.id) ? 'selected' : ''}>${r.nombre}</option>`).join('');
   openModal(`
     <div class="modal-head"><h3>Configurar Cobrador</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
-    <form onsubmit="actualizarCobrador(event, ${c.id})">
+    <form onsubmit="actualizarCobrador(event, '${c.id}')">
       <div class="form-group"><label class="form-label">Nombre</label><input id="edCobNombre" class="input" value="${c.nombre}" required /></div>
       <div class="row-2">
         <div class="form-group"><label class="form-label">PIN</label><input id="edCobPin" class="input" value="${c.pin}" required /></div>
@@ -1837,16 +2099,36 @@ async function aprobarRendicion(dbId) {
   showToast('Rendición aprobada y liquidada');
 }
 
-// -------------------- INICIO --------------------
+// -------------------- INICIO Y SERVICE WORKER --------------------
+window.addEventListener('online', () => {
+  showToast('🌐 Conexión restaurada: sincronizando operaciones pendientes...');
+  loadAllData(true);
+});
+
+window.addEventListener('offline', () => {
+  setSyncStatus('offline');
+  showToast('📴 Sin conexión a internet: trabajando en Modo Calle local', true);
+});
+
 window.addEventListener('DOMContentLoaded', async () => {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  checkApiKeyBanner();
   updateBcvUI();
   initRealtimeSync();
   await loadAllData(true);
-  const { data } = await sb.auth.getSession();
-  if (data?.session?.user) {
-    state.role = 'master';
-    state.masterUser = data.session.user;
-    enterApp();
+
+  if (navigator.onLine) {
+    try {
+      const { data } = await sb.auth.getSession();
+      if (data?.session?.user) {
+        state.role = 'master';
+        state.masterUser = data.session.user;
+        enterApp();
+      }
+    } catch (e) {}
   }
 });
 </script>
