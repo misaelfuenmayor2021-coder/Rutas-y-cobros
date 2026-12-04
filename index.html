@@ -1,0 +1,2919 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Control Rutas - Sistema Integral Máster & Cobradores</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+        .tab-active { border-bottom: 3px solid #16a34a; color: #22c55e; font-weight: 700; background-color: rgba(22, 163, 74, 0.08); }
+        ::-webkit-scrollbar { height: 4px; width: 4px; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+
+    <!-- NAVBAR SUPERIOR -->
+    <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex justify-between items-center sticky top-0 z-40 shadow-md">
+        <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center font-bold text-white shadow-lg shadow-emerald-900/40">
+                <i class="fa-solid fa-route"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="font-bold text-base leading-tight text-white">Control Rutas</h1>
+                    <span id="role-pill" class="hidden px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">MÁSTER</span>
+                </div>
+                <p id="user-role-badge" class="text-xs text-slate-400">Desconectado</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            <div id="header-bcv-badge" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs">
+                <span class="text-slate-400">BCV:</span>
+                <span id="header-tasa-val" class="font-bold text-emerald-400">Bs. 0.00</span>
+            </div>
+            <button onclick="openConfigModal()" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700" title="Conexión Supabase">
+                <i class="fa-solid fa-plug"></i>
+            </button>
+            <button id="btn-logout" onclick="logout()" class="hidden px-3 py-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-400 border border-red-600/40 text-xs font-bold transition">
+                <i class="fa-solid fa-right-from-bracket mr-1"></i> Salir
+            </button>
+        </div>
+    </header>
+
+    <!-- PANTALLA DE LOGIN DUAL (MÁSTER / COBRADOR PIN) -->
+    <main id="login-screen" class="flex-1 flex items-center justify-center p-4">
+        <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl">
+            <div class="text-center mb-5">
+                <div class="w-14 h-14 bg-emerald-600/20 text-emerald-400 rounded-2xl flex items-center justify-center mx-auto mb-3 text-2xl border border-emerald-500/30">
+                    <i class="fa-solid fa-shield-halved"></i>
+                </div>
+                <h2 class="text-xl font-bold text-white">Acceso al Sistema</h2>
+                <p class="text-xs text-slate-400 mt-1">Selecciona tu perfil de ingreso</p>
+            </div>
+
+            <!-- Selector de Modo de Acceso -->
+            <div class="grid grid-cols-2 gap-2 p-1 bg-slate-950 rounded-xl border border-slate-800 mb-5">
+                <button type="button" id="btn-mode-master" onclick="setLoginMode('master')" class="py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white transition">
+                    <i class="fa-solid fa-crown mr-1"></i> Administrador Máster
+                </button>
+                <button type="button" id="btn-mode-cobrador" onclick="setLoginMode('cobrador')" class="py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">
+                    <i class="fa-solid fa-motorcycle mr-1"></i> Cobrador (PIN)
+                </button>
+            </div>
+
+            <!-- Formulario Máster -->
+            <form id="form-login-master" onsubmit="handleMasterLogin(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Correo Electrónico Máster</label>
+                    <input type="email" id="login-email" value="misaelfuenmayor2021@gmail.com" required
+                        class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Contraseña</label>
+                    <div class="relative">
+                        <input type="password" id="login-password" required placeholder="••••••••"
+                            class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500">
+                        <button type="button" onclick="togglePass('login-password')" class="absolute right-3 top-2.5 text-slate-400 hover:text-white">
+                            <i class="fa-solid fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+                <button type="submit" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm transition shadow-lg shadow-emerald-900/30">
+                    Entrar como Máster
+                </button>
+            </form>
+
+            <!-- Formulario Cobrador PIN -->
+            <form id="form-login-cobrador" onsubmit="handleCobradorPinLogin(event)" class="hidden space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Código PIN Asignado</label>
+                    <input type="password" id="login-pin" inputmode="numeric" maxlength="8" required placeholder="Ingresa tu PIN de acceso"
+                        class="w-full px-3.5 py-3 bg-slate-950 border border-slate-700 rounded-xl text-center text-lg tracking-widest font-bold text-emerald-400 focus:outline-none focus:border-emerald-500">
+                </div>
+                <p class="text-[11px] text-slate-400 text-center">Solicita tu código PIN al administrador Máster para acceder a tu ruta e inventario.</p>
+                <button type="submit" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm transition shadow-lg shadow-emerald-900/30">
+                    Ingresar a Mi Ruta
+                </button>
+            </form>
+
+            <div id="login-error" class="hidden mt-4 text-xs text-red-400 bg-red-950/50 border border-red-800 p-2.5 rounded-lg text-center"></div>
+        </div>
+    </main>
+
+    <!-- =====================================================================
+         PANEL PRINCIPAL MÁSTER (ADMINISTRACIÓN TOTAL)
+         ===================================================================== -->
+    <div id="master-dashboard" class="hidden flex-1 flex flex-col max-w-6xl w-full mx-auto">
+        
+        <!-- NAVEGACIÓN MÁSTER -->
+        <nav class="flex bg-slate-900 border-b border-slate-800 overflow-x-auto text-xs sm:text-sm sticky top-[61px] z-30">
+            <button onclick="switchMasterTab('resumen')" id="mtab-resumen" class="flex-1 py-3 px-3 text-center tab-active whitespace-nowrap">
+                <i class="fa-solid fa-chart-pie mr-1"></i> Resumen
+            </button>
+            <button onclick="switchMasterTab('inventario')" id="mtab-inventario" class="flex-1 py-3 px-3 text-center text-slate-400 hover:text-white whitespace-nowrap">
+                <i class="fa-solid fa-boxes-stacked mr-1"></i> Inventario
+            </button>
+            <button onclick="switchMasterTab('cobradores')" id="mtab-cobradores" class="flex-1 py-3 px-3 text-center text-slate-400 hover:text-white whitespace-nowrap">
+                <i class="fa-solid fa-users-gear mr-1"></i> Cobradores & Rutas
+            </button>
+            <button onclick="switchMasterTab('clientes')" id="mtab-clientes" class="flex-1 py-3 px-3 text-center text-slate-400 hover:text-white whitespace-nowrap">
+                <i class="fa-solid fa-store mr-1"></i> Clientes Global
+            </button>
+            <button onclick="switchMasterTab('pagos')" id="mtab-pagos" class="flex-1 py-3 px-3 text-center text-slate-400 hover:text-white whitespace-nowrap">
+                <i class="fa-solid fa-qrcode mr-1"></i> Tasa BCV & Pagos
+            </button>
+            <button onclick="switchMasterTab('seguridad')" id="mtab-seguridad" class="flex-1 py-3 px-3 text-center text-slate-400 hover:text-white whitespace-nowrap">
+                <i class="fa-solid fa-key mr-1"></i> Clave Máster
+            </button>
+        </nav>
+
+        <!-- M1: RESUMEN GENERAL Y CIERRES -->
+        <section id="mview-resumen" class="p-4 space-y-4">
+            <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                    <p class="text-[11px] text-slate-400">Recaudado Hoy</p>
+                    <p id="kpi-recaudado-hoy" class="text-xl font-bold text-emerald-400 mt-1">$0.00</p>
+                    <span id="kpi-recaudado-bs" class="text-[10px] text-slate-400">Bs. 0.00</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                    <p class="text-[11px] text-slate-400">Comisiones a Pagar</p>
+                    <p id="kpi-comisiones-hoy" class="text-xl font-bold text-purple-400 mt-1">$0.00</p>
+                    <span class="text-[10px] text-slate-400">a cobradores hoy</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                    <p class="text-[11px] text-slate-400">Neto Empresa Hoy</p>
+                    <p id="kpi-neto-hoy" class="text-xl font-bold text-white mt-1">$0.00</p>
+                    <span class="text-[10px] text-emerald-400">descontando comisiones</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                    <p class="text-[11px] text-slate-400">Cuentas por Cobrar</p>
+                    <p id="kpi-deuda-total" class="text-xl font-bold text-amber-400 mt-1">$0.00</p>
+                    <span id="kpi-deuda-bs" class="text-[10px] text-slate-400">Bs. 0.00</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                    <p class="text-[11px] text-slate-400">Stock Almacén Base</p>
+                    <p id="kpi-stock-base" class="text-xl font-bold text-white mt-1">0</p>
+                    <span class="text-[10px] text-emerald-400">en depósito</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                    <p class="text-[11px] text-slate-400">En Calle / Clientes</p>
+                    <p class="text-xl font-bold text-sky-400 mt-1"><span id="kpi-stock-calle">0</span> <span class="text-xs font-normal text-slate-400">unid.</span></p>
+                    <span class="text-[10px] text-slate-400"><span id="kpi-clientes">0</span> clientes activos</span>
+                </div>
+            </div>
+
+            <!-- Liquidación y Comisiones por Cobrador (Hoy) -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                <div class="flex justify-between items-center mb-3">
+                    <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-hand-holding-dollar text-purple-400 mr-1.5"></i> Liquidación de Cobradores y Comisiones (Hoy)</h3>
+                    <span class="text-[11px] text-slate-400">Cálculo automático en tiempo real</span>
+                </div>
+                <div id="master-cobradores-liquidacion" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                    <p class="text-slate-500 col-span-full text-center py-3">Calculando liquidaciones...</p>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                <div class="flex justify-between items-center mb-3">
+                    <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-clock-rotate-left text-emerald-400 mr-1.5"></i> Últimos Movimientos y Cobros</h3>
+                    <button onclick="loadAllMasterData()" class="text-xs text-emerald-400 hover:underline"><i class="fa-solid fa-rotate mr-1"></i>Actualizar</button>
+                </div>
+                <div id="master-recent-activity" class="space-y-2 text-xs text-slate-300">
+                    <p class="text-slate-500 py-4 text-center">Cargando actividad...</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- M2: CONTROL DE INVENTARIO BASE Y ASIGNACIÓN A COBRADORES -->
+        <section id="mview-inventario" class="hidden p-4 space-y-4">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <div>
+                    <h2 class="text-lg font-bold text-white">Inventario Base y Despacho a Rutas</h2>
+                    <p class="text-xs text-slate-400">Tablas conectadas: <code class="text-emerald-400">inventario_base</code>, <code class="text-emerald-400">inventario_asignado</code> y <code class="text-emerald-400">movimientos_inventario</code></p>
+                </div>
+                <div class="flex gap-2 w-full sm:w-auto">
+                    <button onclick="openProductModal()" class="flex-1 sm:flex-initial px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-plus"></i> Nuevo Producto
+                    </button>
+                    <button onclick="openAssignStockModal()" class="flex-1 sm:flex-initial px-4 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-truck-ramp-box"></i> Asignar a Cobrador
+                    </button>
+                </div>
+            </div>
+
+            <!-- Lista de Productos Base -->
+            <div id="inventario-base-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div class="col-span-full text-center py-8 text-slate-500 text-sm">Cargando inventario base...</div>
+            </div>
+
+            <!-- Mercancía Asignada Actualmente en Calle -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 mt-4">
+                <h3 class="font-bold text-white text-sm mb-3"><i class="fa-solid fa-motorcycle text-sky-400 mr-1.5"></i> Mercancía Asignada por Cobrador</h3>
+                <div id="inventario-asignado-master-list" class="space-y-2">
+                    <p class="text-slate-500 text-xs text-center py-4">Sin asignaciones activas.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- M3: GESTIÓN DE COBRADORES (USUARIOS PIN + RUTA AUTOMÁTICA) Y RUTAS -->
+        <section id="mview-cobradores" class="hidden p-4 space-y-4">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <!-- Columna Izquierda: Usuarios / Cobradores -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                        <div>
+                            <h3 class="font-bold text-white text-base">Personal Cobrador</h3>
+                            <p class="text-[11px] text-slate-400">Conexión directa: <code class="text-emerald-400">Usuarios</code> + <code class="text-emerald-400">usuarios_ruta</code> + <code class="text-emerald-400">rutas</code></p>
+                        </div>
+                        <button onclick="openUserModal()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">
+                            <i class="fa-solid fa-user-plus mr-1"></i> Nuevo Cobrador
+                        </button>
+                    </div>
+                    <div id="cobradores-list" class="space-y-2.5">
+                        <p class="text-slate-500 text-xs text-center py-6">Cargando personal...</p>
+                    </div>
+                </div>
+
+                <!-- Columna Derecha: Rutas y Anclaje -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                        <div>
+                            <h3 class="font-bold text-white text-base">Rutas Operativas</h3>
+                            <p class="text-[11px] text-slate-400">Tabla: <code class="text-emerald-400">rutas</code> (Anclaje UUID con <code class="text-emerald-400">usuarios_ruta</code>)</p>
+                        </div>
+                        <button onclick="openRutaModal()" class="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold">
+                            <i class="fa-solid fa-map-location-dot mr-1"></i> Nueva Ruta
+                        </button>
+                    </div>
+                    <div id="rutas-list" class="space-y-2.5">
+                        <p class="text-slate-500 text-xs text-center py-6">Cargando rutas...</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- M4: DIRECTORIO GLOBAL DE CLIENTES (MÁSTER) -->
+        <section id="mview-clientes" class="hidden p-4 space-y-4">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <div>
+                    <h2 class="text-lg font-bold text-white">Directorio Global de Clientes</h2>
+                    <p class="text-xs text-slate-400">Todos los comercios, saldos pendientes, ruta asignada y cobros directos</p>
+                </div>
+                <button onclick="openClienteModal()" class="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-plus"></i> Nuevo Cliente
+                </button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2">
+                <div class="relative flex-1">
+                    <i class="fa-solid fa-search absolute left-3.5 top-3 text-slate-500 text-sm"></i>
+                    <input type="text" id="search-cliente-master" onkeyup="renderClientesMaster()" placeholder="Buscar comercio, contacto, teléfono o ruta..."
+                        class="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500">
+                </div>
+                <select id="filter-ruta-master" onchange="renderClientesMaster()" class="px-3 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white">
+                    <option value="">Todas las Rutas</option>
+                </select>
+            </div>
+
+            <div id="clientes-master-list" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="col-span-full text-center py-8 text-slate-500 text-sm">Cargando clientes...</div>
+            </div>
+        </section>
+
+        <!-- M5: TASA BCV SINCRONIZADA + AJUSTE MANUAL Y DATOS DE PAGO -->
+        <section id="mview-pagos" class="hidden p-4 space-y-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-slate-800 pb-3 gap-2">
+                    <div>
+                        <h2 class="text-lg font-bold text-white">Tasa BCV y Métodos de Pago</h2>
+                        <p class="text-xs text-slate-400">Sincronización BCV en vivo + respaldo manual en <code class="text-emerald-400">configuracion_sistema</code></p>
+                    </div>
+                    <button type="button" onclick="fetchLiveBCV()" class="px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/30 text-sky-400 border border-sky-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                        <i class="fa-solid fa-rotate"></i> Consultar Tasa BCV Hoy
+                    </button>
+                </div>
+
+                <!-- Monitor BCV en vivo -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                    <div>
+                        <span class="text-xs text-slate-400">Referencia BCV Consultada:</span>
+                        <span id="live-bcv-status" class="ml-2 text-sm font-bold text-emerald-400">Sin consultar aún</span>
+                    </div>
+                    <button type="button" onclick="applyLiveBCV()" id="btn-apply-bcv" class="hidden px-3 py-1 bg-emerald-600 text-white rounded-lg text-xs font-bold">
+                        Aplicar esta tasa
+                    </button>
+                </div>
+
+                <form onsubmit="saveSystemConfig(event)" class="space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-300 mb-1">Tasa Oficial Activa (Bs/$)</label>
+                            <input type="number" step="0.01" id="cfg-tasa-bcv" required
+                                class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white font-bold">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-300 mb-1">Modo de Tasa</label>
+                            <select id="cfg-modo-tasa" class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                                <option value="BCV">BCV Automático / Oficial</option>
+                                <option value="MANUAL">Manual / Personalizada</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Teléfono Máster (WhatsApp Reportes y Cierres)</label>
+                        <input type="text" id="cfg-telefono-master" placeholder="Ej: 584123184756"
+                            class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Cuentas Bancarias, Pago Móvil y Binance</label>
+                        <textarea id="cfg-datos-bancarios" rows="5" placeholder="Banco de Venezuela / Banesco, Pago Móvil, Cédula/RIF, Binance Pay ID..."
+                            class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"></textarea>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">URL de Imagen Código QR de Pago</label>
+                        <input type="url" id="cfg-url-qr" oninput="previewQR()" placeholder="https://..."
+                            class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                        <div id="qr-preview-box" class="mt-3 hidden flex flex-col items-center bg-white p-3 rounded-xl w-44 mx-auto">
+                            <img id="qr-preview-img" src="" alt="Código QR" class="w-36 h-36 object-contain">
+                            <span class="text-[10px] text-slate-800 font-bold mt-1">Vista Previa QR</span>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm transition">
+                        <i class="fa-solid fa-floppy-disk mr-1"></i> Guardar Configuración del Sistema
+                    </button>
+                </form>
+            </div>
+        </section>
+
+        <!-- M6: SEGURIDAD CLAVE MÁSTER -->
+        <section id="mview-seguridad" class="hidden p-4">
+            <div class="max-w-md mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+                <div class="border-b border-slate-800 pb-3">
+                    <h2 class="text-lg font-bold text-white">Cambiar Contraseña Máster</h2>
+                    <p class="text-xs text-slate-400">Actualiza tu clave de acceso directamente en Supabase Auth</p>
+                </div>
+                <form onsubmit="updateMasterPassword(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Usuario Actual</label>
+                        <input type="text" id="sec-current-email" disabled class="w-full px-3.5 py-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-sm text-slate-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Nueva Contraseña</label>
+                        <input type="password" id="sec-new-pass" required minlength="6" class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Confirmar Nueva Contraseña</label>
+                        <input type="password" id="sec-confirm-pass" required minlength="6" class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+                    <button type="submit" class="w-full py-3 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-sm transition">
+                        <i class="fa-solid fa-lock mr-1"></i> Actualizar Contraseña
+                    </button>
+                </form>
+            </div>
+        </section>
+    </div>
+
+    <!-- =====================================================================
+         PANEL OPERATIVO DEL COBRADOR (VISTA PRIVADA SIN CONFIGURACIÓN MÁSTER)
+         ===================================================================== -->
+    <div id="cobrador-dashboard" class="hidden flex-1 flex flex-col max-w-4xl w-full mx-auto">
+        
+        <!-- NAVEGACIÓN COBRADOR -->
+        <nav class="flex bg-slate-900 border-b border-slate-800 text-xs sm:text-sm sticky top-[61px] z-30">
+            <button onclick="switchCobradorTab('ruta')" id="ctab-ruta" class="flex-1 py-3 px-3 text-center tab-active">
+                <i class="fa-solid fa-store mr-1"></i> Mis Clientes y Ruta
+            </button>
+            <button onclick="switchCobradorTab('mi-stock')" id="ctab-mi-stock" class="flex-1 py-3 px-3 text-center text-slate-400 hover:text-white">
+                <i class="fa-solid fa-box-open mr-1"></i> Mi Inventario
+            </button>
+            <button onclick="switchCobradorTab('rendicion')" id="ctab-rendicion" class="flex-1 py-3 px-3 text-center text-slate-400 hover:text-white">
+                <i class="fa-solid fa-hand-holding-dollar mr-1"></i> Mi Caja / Cierre
+            </button>
+        </nav>
+
+        <!-- C1: CLIENTES ASIGNADOS Y BOTONES VERDES DE ACCIÓN -->
+        <section id="cview-ruta" class="p-4 space-y-4">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <div>
+                    <h2 id="cobrador-ruta-title" class="text-lg font-bold text-white">Mi Ruta de Cobro</h2>
+                    <p class="text-xs text-slate-400">Tus ventas, cobros y comisión ganada en tiempo real</p>
+                </div>
+                <button onclick="openClienteModal(true)" class="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/30">
+                    <i class="fa-solid fa-plus"></i> Registrar Nuevo Cliente
+                </button>
+            </div>
+
+            <!-- MARCADOR RÁPIDO PRIVADO DEL COBRADOR (SOLO SUS NÚMEROS) -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+                    <span class="text-[11px] text-slate-400 block">Mis Ventas Hoy</span>
+                    <span id="cob-mini-ventas" class="text-base font-bold text-sky-400">$0.00</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+                    <span class="text-[11px] text-slate-400 block">Cobrado Hoy</span>
+                    <span id="cob-mini-cobrado" class="text-base font-bold text-emerald-400">$0.00</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+                    <span class="text-[11px] text-slate-400 block">Mi Comisión (<span id="cob-porc-label">0%</span>)</span>
+                    <span id="cob-mini-comision" class="text-base font-bold text-purple-400">$0.00</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+                    <span class="text-[11px] text-slate-400 block">Neto a Entregar</span>
+                    <span id="cob-mini-neto" class="text-base font-bold text-white">$0.00</span>
+                </div>
+            </div>
+
+            <div class="relative">
+                <i class="fa-solid fa-search absolute left-3.5 top-3 text-slate-500 text-sm"></i>
+                <input type="text" id="search-cliente-cobrador" onkeyup="renderClientesCobrador()" placeholder="Buscar cliente asignado..."
+                    class="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500">
+            </div>
+
+            <div id="clientes-cobrador-list" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="col-span-full text-center py-8 text-slate-500 text-sm">Cargando clientes de tu ruta...</div>
+            </div>
+        </section>
+
+        <!-- C2: MERCANCÍA ASIGNADA AL COBRADOR -->
+        <section id="cview-mi-stock" class="hidden p-4 space-y-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                <h2 class="text-base font-bold text-white mb-1">Mi Mercancía Asignada</h2>
+                <p class="text-xs text-slate-400 mb-4">Stock disponible en tu unidad para despachar hoy</p>
+                <div id="cobrador-stock-list" class="space-y-2.5">
+                    <p class="text-slate-500 text-xs text-center py-6">No tienes mercancía asignada.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- C3: RENDICIÓN DE CUENTAS Y CIERRE DEL COBRADOR -->
+        <section id="cview-rendicion" class="hidden p-4 space-y-4">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                    <p class="text-xs text-slate-400">Mis Ventas Hoy ($)</p>
+                    <p id="cob-kpi-ventas" class="text-xl font-bold text-sky-400 mt-1">$0.00</p>
+                    <span id="cob-kpi-unid-vendidas" class="text-[11px] text-slate-400">0 unid. entregadas</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                    <p class="text-xs text-slate-400">Cobrado Hoy ($)</p>
+                    <p id="cob-kpi-usd" class="text-xl font-bold text-emerald-400 mt-1">$0.00</p>
+                    <p id="cob-kpi-bs" class="text-[11px] text-slate-400 mt-0.5">Bs. 0.00</p>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                    <p class="text-xs text-slate-400">Mi Comisión Ganada</p>
+                    <p id="cob-kpi-comision" class="text-xl font-bold text-purple-400 mt-1">$0.00</p>
+                    <span id="cob-kpi-com-porc" class="text-[11px] text-slate-400">0% de comisión</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                    <p class="text-xs text-slate-400">Neto a Entregar</p>
+                    <p id="cob-kpi-neto" class="text-xl font-bold text-white mt-1">$0.00</p>
+                    <span class="text-[11px] text-emerald-400">descontando tu comisión</span>
+                </div>
+            </div>
+
+            <!-- Rendición de Mercancía del Cobrador -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+                <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-boxes-packing text-sky-400 mr-1.5"></i> Rendición de Mercancía Asignada</h3>
+                <div id="cob-rendicion-mercancia-list" class="space-y-2 text-xs">
+                    <p class="text-slate-500 text-center py-3">Sin mercancía registrada hoy.</p>
+                </div>
+            </div>
+
+            <!-- Historial de Mis Cobros del Día -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+                <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-receipt text-emerald-400 mr-1.5"></i> Mis Cobros y Entregas de Hoy</h3>
+                <div id="cob-mis-movimientos-list" class="space-y-2 text-xs">
+                    <p class="text-slate-500 text-center py-3">Aún no has registrado cobros hoy.</p>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <h3 class="font-bold text-white text-sm">Reportar Cierre / Rendición al Máster</h3>
+                <textarea id="rendicion-notas" rows="3" placeholder="Detalle de efectivo, Pago Móvil, mercancía devuelta o novedades en ruta..."
+                    class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white"></textarea>
+                <button onclick="submitRendicion()" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2">
+                    <i class="fa-brands fa-whatsapp text-base"></i> Guardar Rendición y Enviar Reporte al Máster
+                </button>
+            </div>
+        </section>
+    </div>
+
+    <!-- =====================================================================
+         MODALES OPERATIVOS (DESPACHO/COBRO, PRODUCTOS, USUARIOS, RUTAS)
+         ===================================================================== -->
+
+    <!-- MODAL BOTÓN VERDE: DESPACHAR PRODUCTOS / REGISTRAR COBRO -->
+    <div id="modal-operacion" class="hidden fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-5 max-h-[92vh] overflow-y-auto space-y-4">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <div>
+                    <h3 class="font-bold text-white text-base"><i class="fa-solid fa-cart-plus text-emerald-400 mr-1.5"></i> Despacho y Cobro</h3>
+                    <p id="op-cliente-nombre" class="text-xs text-emerald-400 font-semibold"></p>
+                </div>
+                <button onclick="closeOperacionModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+
+            <form onsubmit="procesarOperacion(event)" class="space-y-4">
+                <input type="hidden" id="op-cliente-id">
+
+                <!-- Saldo anterior del cliente -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex justify-between items-center">
+                    <span class="text-xs text-slate-400">Deuda / Saldo Anterior:</span>
+                    <span id="op-saldo-anterior" class="text-sm font-bold text-amber-400">$0.00</span>
+                </div>
+
+                <!-- Selector de producto a entregar (opcional si es solo abono) -->
+                <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-3">
+                    <p class="text-xs font-bold text-slate-300">1. Entrega de Mercancía (Opcional si solo cobra deuda)</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div class="sm:col-span-2">
+                            <select id="op-producto-select" onchange="recalcOperacion()" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white">
+                                <option value="">-- Sin entrega de producto --</option>
+                            </select>
+                        </div>
+                        <div>
+                            <input type="number" id="op-cantidad" min="1" value="1" oninput="recalcOperacion()" placeholder="Cant."
+                                class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cálculo y Pago -->
+                <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-3">
+                    <p class="text-xs font-bold text-slate-300">2. Cálculo y Registro de Pago</p>
+                    <div class="grid grid-cols-2 gap-3 text-xs">
+                        <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800">
+                            <span class="text-slate-400 block">Total Pedido ($):</span>
+                            <span id="op-total-usd" class="text-base font-bold text-white">$0.00</span>
+                        </div>
+                        <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800">
+                            <span class="text-slate-400 block">Total en Bolívares:</span>
+                            <span id="op-total-bs" class="text-base font-bold text-emerald-400">Bs. 0.00</span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs text-slate-300 mb-1">Monto Pagado Hoy ($)</label>
+                            <input type="number" step="0.01" id="op-monto-pagado" value="0" oninput="recalcOperacion()" required
+                                class="w-full px-3 py-2 bg-slate-900 border border-emerald-600/50 rounded-xl text-sm font-bold text-emerald-400">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-300 mb-1">Método de Pago</label>
+                            <select id="op-metodo-pago" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white">
+                                <option value="Efectivo USD">Efectivo Divisas ($)</option>
+                                <option value="Pago Móvil">Pago Móvil (Bs)</option>
+                                <option value="Transferencia">Transferencia Bancaria</option>
+                                <option value="Binance">Binance / USDT</option>
+                                <option value="Crédito">Fiado / Crédito (Abono $0)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="flex justify-between items-center pt-1 text-xs">
+                        <span class="text-slate-400">Nuevo Saldo Pendiente del Cliente:</span>
+                        <span id="op-nuevo-saldo" class="font-bold text-amber-400 text-sm">$0.00</span>
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/40">
+                    <i class="fa-brands fa-whatsapp text-base"></i> Guardar Operación y Enviar Recibo
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL PRODUCTO INVENTARIO BASE -->
+    <div id="modal-producto" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3 mb-4">
+                <h3 class="font-bold text-white">Producto en Inventario Base</h3>
+                <button onclick="document.getElementById('modal-producto').classList.add('hidden')" class="text-slate-400"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form onsubmit="saveProductBase(event)" class="space-y-3">
+                <input type="hidden" id="prod-id">
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Nombre del Producto *</label>
+                    <input type="text" id="prod-nombre" required class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Precio Venta ($) *</label>
+                        <input type="number" step="0.01" id="prod-precio" required class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Stock Disponible *</label>
+                        <input type="number" id="prod-stock" required class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Tipo de Rubro *</label>
+                        <input type="text" id="prod-rubro" value="General" required placeholder="Ej: Perfumería / Cosmética / General" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Unidad de Medida</label>
+                        <input type="text" id="prod-unidad" value="Unidad" placeholder="Unidad / Caja / Kg" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Código / SKU (Opcional)</label>
+                    <input type="text" id="prod-codigo" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                </div>
+                <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm">Guardar Producto</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ASIGNAR INVENTARIO A COBRADOR -->
+    <div id="modal-asignar-stock" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3 mb-4">
+                <h3 class="font-bold text-white">Asignar Mercancía a Cobrador</h3>
+                <button onclick="document.getElementById('modal-asignar-stock').classList.add('hidden')" class="text-slate-400"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form onsubmit="assignStockToCobrador(event)" class="space-y-3">
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Cobrador / Repartidor *</label>
+                    <select id="assign-cobrador-id" required class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"></select>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Producto de Almacén Base *</label>
+                    <select id="assign-producto-id" required class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"></select>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Cantidad a Entregar *</label>
+                    <input type="number" id="assign-cantidad" min="1" required class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                </div>
+                <button type="submit" class="w-full py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-sm">Descontar de Base y Asignar</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL CREAR / EDITAR COBRADOR (CON RUTA AUTOMÁTICA) -->
+    <div id="modal-usuario" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3 mb-4">
+                <h3 id="modal-usuario-title" class="font-bold text-white">Registrar Cobrador con PIN</h3>
+                <button onclick="document.getElementById('modal-usuario').classList.add('hidden')" class="text-slate-400"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form onsubmit="saveCobradorUser(event)" class="space-y-3">
+                <input type="hidden" id="usr-edit-id">
+                <input type="hidden" id="usr-edit-ur-id">
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Nombre Completo *</label>
+                    <input type="text" id="usr-nombre" required placeholder="Ej: Eglismar" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Teléfono</label>
+                        <input type="tel" id="usr-telefono" placeholder="04121234567" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Código PIN Acceso *</label>
+                        <input type="text" id="usr-pin" inputmode="numeric" maxlength="6" required placeholder="Ej: 1234" class="w-full px-3 py-2 bg-slate-950 border border-emerald-600/50 rounded-xl text-sm font-bold text-emerald-400">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Ruta Asignada *</label>
+                        <select id="usr-ruta-select" onchange="toggleNuevaRutaInput()" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                            <option value="__NEW__">+ Crear nueva ruta...</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">% Comisión</label>
+                        <input type="number" step="0.01" id="usr-comision" value="0" placeholder="0" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+                </div>
+                <div id="usr-nueva-ruta-box">
+                    <label class="block text-xs text-slate-300 mb-1">Nombre de la Ruta *</label>
+                    <input type="text" id="usr-nueva-ruta-nombre" placeholder="Ej: Ocumare / Charallave" class="w-full px-3 py-2 bg-slate-950 border border-sky-600/50 rounded-xl text-sm text-white">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Datos Bancarios del Cobrador (Opcional)</label>
+                    <input type="text" id="usr-datos-bancarios" placeholder="Pago Móvil / Banco" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                </div>
+                <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm">Guardar y Vincular Cobrador</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL CREAR / EDITAR RUTA -->
+    <div id="modal-ruta" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3 mb-4">
+                <h3 id="modal-ruta-title" class="font-bold text-white">Crear y Anclar Ruta a Cobrador</h3>
+                <button onclick="document.getElementById('modal-ruta').classList.add('hidden')" class="text-slate-400"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form onsubmit="saveRuta(event)" class="space-y-3">
+                <input type="hidden" id="ruta-edit-id">
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Nombre de la Ruta / Zona *</label>
+                    <input type="text" id="ruta-nombre" required placeholder="Ej: Ocumare / Charallave" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Cobrador Responsable (usuarios_ruta UUID)</label>
+                    <select id="ruta-cobrador-ur-id" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                        <option value="">-- Sin cobrador asignado --</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Descripción / Días de Visita</label>
+                    <input type="text" id="ruta-desc" placeholder="Ej: Lunes y Jueves" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                </div>
+                <button type="submit" class="w-full py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-sm">Guardar Ruta</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL CREAR / EDITAR CLIENTE -->
+    <div id="modal-cliente" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3 mb-4">
+                <h3 id="modal-cliente-title" class="font-bold text-white">Nuevo Cliente</h3>
+                <button onclick="closeClienteModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form onsubmit="saveCliente(event)" class="space-y-3">
+                <input type="hidden" id="cli-id">
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Nombre del Comercio *</label>
+                    <input type="text" id="cli-comercio" required class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Persona Contacto</label>
+                        <input type="text" id="cli-contacto" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Cédula / RIF <span class="text-slate-500 font-normal">(Opcional)</span></label>
+                        <input type="text" id="cli-rif" placeholder="Ej: V-12345678 (Opcional)" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Teléfono WhatsApp *</label>
+                        <input type="tel" id="cli-telefono" required placeholder="04121234567" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Ruta Asignada</label>
+                        <select id="cli-ruta-id" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                            <option value="">Sin ruta específica</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Tipo Cliente</label>
+                        <select id="cli-tipo" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                            <option value="Detal">Detal</option>
+                            <option value="Mayorista">Mayorista</option>
+                            <option value="Aliado">Aliado</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Saldo / Deuda ($)</label>
+                        <input type="number" step="0.01" id="cli-saldo" value="0" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-amber-400 font-bold">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Dirección</label>
+                    <input type="text" id="cli-direccion" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Notas / Observaciones</label>
+                    <textarea id="cli-notas" rows="2" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"></textarea>
+                </div>
+                <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm mt-2">
+                    Guardar Cliente
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL CONFIGURACIÓN DE CONEXIÓN SUPABASE -->
+    <div id="modal-supabase" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3 mb-4">
+                <h3 class="font-bold text-white"><i class="fa-solid fa-database text-emerald-400 mr-1"></i> Conexión Supabase</h3>
+                <button onclick="closeConfigModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <p class="text-xs text-slate-400 mb-3">Configura las llaves de tu proyecto <b>Control rutas</b>:</p>
+            <form onsubmit="saveSupabaseKeys(event)" class="space-y-3">
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Project URL (Supabase)</label>
+                    <input type="url" id="sb-url" required placeholder="https://jftbgkpaowutodegjrhv.supabase.co" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Anon Public Key</label>
+                    <input type="text" id="sb-key" required placeholder="sb_publishable_..." class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white">
+                </div>
+                <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm">
+                    Conectar Proyecto
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // ESTADO GLOBAL Y CONFIGURACIÓN SUPABASE
+        // ==========================================
+        const DEFAULT_SUPABASE_URL = "https://jftbgkpaowutodegjrhv.supabase.co"; 
+        const DEFAULT_SUPABASE_KEY = "";
+
+        let sbClient = null;
+        let currentRole = null; // 'master' | 'cobrador'
+        let currentMasterUser = null;
+        let currentCobrador = null; // Objeto normalizado con id (bigint de Usuarios) y urId (uuid de usuarios_ruta)
+        let systemConfig = null;
+        let liveFetchedBCV = null;
+
+        let allClientes = [];
+        let allInventarioBase = [];
+        let allInventarioAsignado = [];
+        let allUsuarios = [];
+        let allRutas = [];
+        let allUsuariosRuta = [];
+        let allPagos = [];
+        let allPedidos = [];
+        let allDetallePedidos = [];
+        let allMovimientos = [];
+
+
+        function getClienteSaldo(c) {
+            if (!c) return 0;
+            const candidates = [
+                c.saldo_pendiente, c.deuda, c.saldo, c.saldo_actual,
+                c.saldo_total, c.deuda_total, c.deuda_actual, c.saldo_deudor,
+                c.monto_pendiente, c.monto_deuda, c.balance, c.credito_actual
+            ];
+            for (const v of candidates) {
+                if (v !== undefined && v !== null && !isNaN(parseFloat(v))) {
+                    return parseFloat(v);
+                }
+            }
+            // Leer etiqueta sincronizada en la nube dentro de 'notas' ([SALDO:XX.XX]) para que TODOS los teléfonos lo vean en tiempo real
+            if (c.notas && typeof c.notas === 'string') {
+                const m = c.notas.match(/\[SALDO:([0-9]+(?:\.[0-9]+)?)\]/);
+                if (m) return parseFloat(m[1]) || 0;
+            }
+            const localSaldos = JSON.parse(localStorage.getItem('cr_saldos_backup') || '{}');
+            if (c.id && localSaldos[String(c.id)] !== undefined) return parseFloat(localSaldos[String(c.id)]) || 0;
+            return 0;
+        }
+
+        function buildNotasConSaldo(notasRaw, saldoNum) {
+            const cleanNotas = (notasRaw || '').replace(/\s*\[SALDO:[0-9]+(?:\.[0-9]+)?\]/g, '').trim();
+            const val = (parseFloat(saldoNum) || 0).toFixed(2);
+            return cleanNotas ? `${cleanNotas} [SALDO:${val}]` : `[SALDO:${val}]`;
+        }
+
+        function getCleanNotas(notasRaw) {
+            return (notasRaw || '').replace(/\s*\[SALDO:[0-9]+(?:\.[0-9]+)?\]/g, '').trim();
+        }
+
+        function setClienteSaldoBackup(id, comercio, monto) {
+            const localSaldos = JSON.parse(localStorage.getItem('cr_saldos_backup') || '{}');
+            if (id) localSaldos[String(id)] = parseFloat(monto) || 0;
+            if (comercio) localSaldos['nom_' + comercio.trim().toLowerCase()] = parseFloat(monto) || 0;
+            localStorage.setItem('cr_saldos_backup', JSON.stringify(localSaldos));
+        }
+
+        // Helpers de lectura tolerante de columnas reales en Supabase
+        function getProdName(p) {
+            return p ? (p.nombre || p.producto || p.nombre_producto || p.descripcion || ('Producto #' + p.id)) : 'Producto';
+        }
+        function getProdPrice(p) {
+            if (!p) return 0;
+            const candidates = [p.precio_usd, p.precio, p.precio_venta, p.precio_unitario, p.valor, p.monto, p.precio_detal];
+            for (const v of candidates) {
+                if (v !== undefined && v !== null && !isNaN(parseFloat(v))) return parseFloat(v);
+            }
+            const localPrecios = JSON.parse(localStorage.getItem('cr_precios_backup') || '{}');
+            if (p.id && localPrecios[String(p.id)] !== undefined) return parseFloat(localPrecios[String(p.id)]) || 0;
+            const nom = (p.nombre || p.producto || '').trim().toLowerCase();
+            if (nom && localPrecios['nom_' + nom] !== undefined) return parseFloat(localPrecios['nom_' + nom]) || 0;
+            return 0;
+        }
+        function getProdStock(p) {
+            return parseInt(p?.stock_base ?? p?.stock ?? p?.cantidad ?? p?.stock_disponible ?? 0);
+        }
+        function getStockKey(p) {
+            if (!p) return 'stock_base';
+            if ('stock_base' in p) return 'stock_base';
+            if ('stock' in p) return 'stock';
+            if ('cantidad' in p) return 'cantidad';
+            return 'stock_base';
+        }
+        function getUserName(u) {
+            return u ? (u.Nombre || u.nombre || u.usuario || 'Cobrador') : 'Cobrador';
+        }
+        function getUserPin(u) {
+            return String(u?.pin || u?.clave || u?.codigo_pin || '').trim();
+        }
+        function getAsigQty(a) {
+            if (!a) return 0;
+            const candidates = [a.cantidad, a.stock_asignado, a.cantidad_asignada, a.stock, a.unidades, a.disponible, a.cant];
+            for (const v of candidates) {
+                if (v !== undefined && v !== null && !isNaN(parseInt(v))) return parseInt(v);
+            }
+            return 0;
+        }
+        function getAsigQtyKey(a) {
+            if (!a) return 'cantidad';
+            for (const k of ['cantidad', 'stock_asignado', 'cantidad_asignada', 'stock', 'unidades', 'disponible', 'cant']) {
+                if (k in a) return k;
+            }
+            return 'cantidad';
+        }
+
+        // Busca el registro UUID en usuarios_ruta asociado a un cobrador de Usuarios
+        function findURForUsuario(u) {
+            if (!u) return null;
+            const uName = getUserName(u).toLowerCase().trim();
+            const uPin = getUserPin(u);
+            return allUsuariosRuta.find(ur => 
+                (uPin && String(ur.clave || '').trim() === uPin) ||
+                (uName && String(ur.usuario || '').toLowerCase().trim() === uName)
+            ) || null;
+        }
+
+        // Busca el registro bigint en Usuarios asociado a un registro de usuarios_ruta
+        function findUsuarioForUR(ur) {
+            if (!ur) return null;
+            const urUser = String(ur.usuario || '').toLowerCase().trim();
+            const urClave = String(ur.clave || '').trim();
+            return allUsuarios.find(u => 
+                (urClave && getUserPin(u) === urClave) ||
+                (urUser && getUserName(u).toLowerCase().trim() === urUser)
+            ) || null;
+        }
+
+
+        // ==========================================
+        // MOTOR ADAPTATIVO DE COLUMNAS REALES (AUTO-REPARACIÓN DE SCHEMA CACHE)
+        // ==========================================
+        async function smartMutate(table, mode, payload, matchCol = null, matchVal = null) {
+            let currentPayload = { ...payload };
+            const aliasMap = {
+                saldo_pendiente: ['deuda', 'saldo', 'saldo_actual', 'saldo_total', 'deuda_total', 'deuda_actual', 'saldo_deudor', 'monto_pendiente', 'monto_deuda', 'balance', 'credito_actual'],
+                deuda: ['saldo', 'saldo_actual', 'saldo_total', 'deuda_total', 'deuda_actual', 'saldo_deudor', 'monto_pendiente', 'balance'],
+                precio_usd: ['precio', 'precio_venta', 'precio_unitario', 'valor', 'monto', 'precio_detal', 'precio_mayor'],
+                precio: ['precio_venta', 'precio_unitario', 'valor', 'monto'],
+                stock_base: ['stock', 'cantidad', 'stock_disponible', 'existencia', 'unidades'],
+                stock: ['cantidad', 'stock_disponible', 'existencia', 'unidades'],
+                cantidad: ['stock_asignado', 'cantidad_asignada', 'stock_actual', 'cantidad_actual', 'stock_disponible', 'saldo_stock', 'stock', 'unidades', 'disponible', 'cant', 'total_unidades'],
+                stock_asignado: ['cantidad', 'cantidad_asignada', 'stock_actual', 'cantidad_actual', 'stock', 'unidades'],
+                usuario_id: ['cobrador_id', 'ruta_id', 'asignado_a', 'usuario_ruta_id', 'id_usuario', 'id_cobrador'],
+                producto_id: ['id_producto', 'item_id', 'inventario_id'],
+                unidad_medida: ['unidad', 'medida'],
+                codigo: ['sku', 'codigo_producto'],
+                persona_contacto: ['contacto', 'nombre_contacto'],
+                documento_rif: ['cedula', 'rif', 'documento'],
+                nombre_comercio: ['nombre', 'cliente', 'comercio'],
+                tipo_cliente: ['tipo', 'categoria'],
+                estado_cliente: ['estado', 'activo'],
+                registrado_por: ['cobrador_id', 'usuario_id', 'creado_por']
+            };
+            const triedAliases = {};
+            let lastErrorMsg = '';
+
+            for (let attempt = 0; attempt < 25; attempt++) {
+                const res = mode === 'update'
+                    ? await sbClient.from(table).update(currentPayload).eq(matchCol, matchVal)
+                    : await sbClient.from(table).insert([currentPayload]);
+
+                if (!res.error) return res;
+
+                const msg = res.error.message || '';
+                lastErrorMsg = msg;
+
+                const notNullMatch = msg.match(/null value in column "([^"]+)"/i);
+                if (notNullMatch) {
+                    const reqCol = notNullMatch[1];
+                    if (!(reqCol in currentPayload) || currentPayload[reqCol] === null || currentPayload[reqCol] === '') {
+                        if (/fecha|date|created|hora/i.test(reqCol)) currentPayload[reqCol] = new Date().toISOString();
+                        else if (/monto|total|precio|cant|stock|saldo|tasa|id/i.test(reqCol)) currentPayload[reqCol] = 0;
+                        else currentPayload[reqCol] = 'General';
+                        continue;
+                    }
+                }
+                const colMatch = msg.match(/Could not find the '([^']+)' column/i);
+                if (colMatch) {
+                    const missingCol = colMatch[1];
+                    const val = currentPayload[missingCol];
+                    delete currentPayload[missingCol];
+
+                    if (aliasMap[missingCol]) {
+                        triedAliases[missingCol] = triedAliases[missingCol] || [];
+                        const nextAlias = aliasMap[missingCol].find(a => !triedAliases[missingCol].includes(a) && !(a in currentPayload));
+                        if (nextAlias) {
+                            triedAliases[missingCol].push(nextAlias);
+                            currentPayload[nextAlias] = val;
+                            if (!aliasMap[nextAlias] && aliasMap[missingCol]) {
+                                aliasMap[nextAlias] = aliasMap[missingCol].filter(x => x !== nextAlias);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                return res;
+            }
+            return { error: { message: lastErrorMsg || ('No se pudo adaptar el esquema de ' + table) } };
+        }
+
+        function initSupabase() {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('sb_url')) localStorage.setItem('cr_sb_url', params.get('sb_url'));
+            if (params.get('sb_key')) localStorage.setItem('cr_sb_key', params.get('sb_key'));
+
+            const url = localStorage.getItem('cr_sb_url') || DEFAULT_SUPABASE_URL;
+            const key = localStorage.getItem('cr_sb_key') || DEFAULT_SUPABASE_KEY;
+            
+            document.getElementById('sb-url').value = url;
+            document.getElementById('sb-key').value = key;
+
+            if (url && key) {
+                sbClient = window.supabase.createClient(url, key);
+                checkExistingSession();
+            } else {
+                openConfigModal();
+            }
+        }
+
+        function saveSupabaseKeys(e) {
+            e.preventDefault();
+            const url = document.getElementById('sb-url').value.trim();
+            const key = document.getElementById('sb-key').value.trim();
+            localStorage.setItem('cr_sb_url', url);
+            localStorage.setItem('cr_sb_key', key);
+            closeConfigModal();
+            initSupabase();
+            alert("Proyecto conectado correctamente.");
+        }
+
+        function openConfigModal() { document.getElementById('modal-supabase').classList.remove('hidden'); }
+        function closeConfigModal() { document.getElementById('modal-supabase').classList.add('hidden'); }
+        function togglePass(id) {
+            const input = document.getElementById(id);
+            input.type = input.type === 'password' ? 'text' : 'password';
+        }
+
+        // ==========================================
+        // AUTENTICACIÓN DUAL (MÁSTER & PIN COBRADOR)
+        // ==========================================
+        function setLoginMode(mode) {
+            const btnM = document.getElementById('btn-mode-master');
+            const btnC = document.getElementById('btn-mode-cobrador');
+            const formM = document.getElementById('form-login-master');
+            const formC = document.getElementById('form-login-cobrador');
+            document.getElementById('login-error').classList.add('hidden');
+
+            if (mode === 'master') {
+                btnM.className = "py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white transition";
+                btnC.className = "py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition";
+                formM.classList.remove('hidden');
+                formC.classList.add('hidden');
+            } else {
+                btnC.className = "py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white transition";
+                btnM.className = "py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition";
+                formC.classList.remove('hidden');
+                formM.classList.add('hidden');
+            }
+        }
+
+        async function checkExistingSession() {
+            if (!sbClient) return;
+
+            // Verificar si viene desde el enlace directo de WhatsApp (?modo=cobrador&pin=XXXX)
+            const params = new URLSearchParams(window.location.search);
+            const urlModo = params.get('modo');
+            const urlPin = params.get('pin');
+
+            if (urlModo === 'cobrador' || urlPin) {
+                setLoginMode('cobrador');
+                if (urlPin) {
+                    document.getElementById('login-pin').value = urlPin.trim();
+                    // Limpiar parámetros de la barra de direcciones por seguridad y auto-ingresar
+                    window.history.replaceState({}, document.title, window.location.pathname);
+                    await loginCobradorWithPin(urlPin.trim());
+                    return;
+                }
+            }
+
+            const savedCobrador = localStorage.getItem('cr_cobrador_session');
+            if (savedCobrador) {
+                currentCobrador = JSON.parse(savedCobrador);
+                currentRole = 'cobrador';
+                enterCobradorDashboard();
+                return;
+            }
+            const { data: { session } } = await sbClient.auth.getSession();
+            if (session) {
+                currentMasterUser = session.user;
+                currentRole = 'master';
+                enterMasterDashboard();
+            }
+        }
+
+        async function handleMasterLogin(e) {
+            e.preventDefault();
+            if (!sbClient) { openConfigModal(); return; }
+            const email = document.getElementById('login-email').value.trim();
+            const password = document.getElementById('login-password').value;
+            const errBox = document.getElementById('login-error');
+            errBox.classList.add('hidden');
+
+            const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+            if (error) {
+                errBox.textContent = "Error de acceso Máster: " + error.message;
+                errBox.classList.remove('hidden');
+            } else {
+                currentMasterUser = data.user;
+                currentRole = 'master';
+                enterMasterDashboard();
+            }
+        }
+
+        async function handleCobradorPinLogin(e) {
+            e.preventDefault();
+            if (!sbClient) { openConfigModal(); return; }
+            const pin = document.getElementById('login-pin').value.trim();
+            await loginCobradorWithPin(pin);
+        }
+
+        async function loginCobradorWithPin(pin) {
+            const errBox = document.getElementById('login-error');
+            errBox.classList.add('hidden');
+
+            // Consultar tanto Usuarios como usuarios_ruta para garantizar compatibilidad total
+            const [uRes, urRes] = await Promise.all([
+                sbClient.from('Usuarios').select('*'),
+                sbClient.from('usuarios_ruta').select('*')
+            ]);
+
+            if (uRes.error && urRes.error) {
+                errBox.textContent = "Error consultando usuarios: " + (uRes.error?.message || urRes.error?.message);
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            const uList = uRes.data || [];
+            const urList = urRes.data || [];
+
+            const matchedU = uList.find(u => getUserPin(u) === pin && (u.activo === undefined || u.activo === true));
+            const matchedUR = urList.find(ur => String(ur.clave || '').trim() === pin && (ur.activo === undefined || ur.activo === true));
+
+            if (!matchedU && !matchedUR) {
+                errBox.textContent = "Código PIN inválido o usuario inactivo.";
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            // Sincronizar ambos identificadores (bigint de Usuarios y uuid de usuarios_ruta)
+            const linkedUR = matchedUR || urList.find(ur => String(ur.usuario || '').toLowerCase() === getUserName(matchedU).toLowerCase());
+            const linkedU = matchedU || uList.find(u => getUserName(u).toLowerCase() === String(matchedUR.usuario || '').toLowerCase());
+
+            currentCobrador = {
+                id: linkedU ? linkedU.id : null,
+                urId: linkedUR ? linkedUR.id : null,
+                nombre: linkedU ? getUserName(linkedU) : (linkedUR.usuario || 'Cobrador'),
+                rutaNombre: linkedUR ? linkedUR.nombre : '',
+                pin: pin
+            };
+
+            currentRole = 'cobrador';
+            localStorage.setItem('cr_cobrador_session', JSON.stringify(currentCobrador));
+            enterCobradorDashboard();
+        }
+
+        async function logout() {
+            if (sbClient && currentRole === 'master') await sbClient.auth.signOut();
+            localStorage.removeItem('cr_cobrador_session');
+            currentRole = null;
+            currentMasterUser = null;
+            currentCobrador = null;
+
+            document.getElementById('master-dashboard').classList.add('hidden');
+            document.getElementById('cobrador-dashboard').classList.add('hidden');
+            document.getElementById('btn-logout').classList.add('hidden');
+            document.getElementById('role-pill').classList.add('hidden');
+            document.getElementById('header-bcv-badge').classList.add('hidden');
+            document.getElementById('login-screen').classList.remove('hidden');
+            document.getElementById('user-role-badge').textContent = "Desconectado";
+        }
+
+        // ==========================================
+        // ENTRADA A PANEL MÁSTER
+        // ==========================================
+        async function enterMasterDashboard() {
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('cobrador-dashboard').classList.add('hidden');
+            document.getElementById('master-dashboard').classList.remove('hidden');
+            document.getElementById('btn-logout').classList.remove('hidden');
+            
+            const pill = document.getElementById('role-pill');
+            pill.textContent = "MÁSTER";
+            pill.className = "px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30";
+            pill.classList.remove('hidden');
+
+            document.getElementById('user-role-badge').textContent = currentMasterUser.email;
+            document.getElementById('sec-current-email').value = currentMasterUser.email;
+            document.getElementById('header-bcv-badge').classList.remove('hidden');
+
+            await loadAllMasterData();
+            fetchLiveBCV(true);
+        }
+
+        function switchMasterTab(tab) {
+            ['resumen', 'inventario', 'cobradores', 'clientes', 'pagos', 'seguridad'].forEach(t => {
+                document.getElementById('mview-' + t).classList.add('hidden');
+                document.getElementById('mtab-' + t).classList.remove('tab-active');
+                document.getElementById('mtab-' + t).classList.add('text-slate-400');
+            });
+            document.getElementById('mview-' + tab).classList.remove('hidden');
+            document.getElementById('mtab-' + tab).classList.add('tab-active');
+            document.getElementById('mtab-' + tab).classList.remove('text-slate-400');
+        }
+
+        async function loadAllMasterData() {
+            await loadSystemConfig();
+            await Promise.all([
+                loadInventarioBase(),
+                loadInventarioAsignado(),
+                loadUsuarios(),
+                loadRutas(),
+                loadClientes(),
+                loadPagosRecientes()
+            ]);
+            // Re-renderizar cruces ahora que todas las listas están cargadas
+            renderUsuarios();
+            renderRutas();
+            renderInventarioAsignadoMaster();
+            updateMasterKPIs();
+        }
+
+        // ==========================================
+        // ENTRADA A PANEL COBRADOR
+        // ==========================================
+        async function enterCobradorDashboard() {
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('master-dashboard').classList.add('hidden');
+            document.getElementById('cobrador-dashboard').classList.remove('hidden');
+            document.getElementById('btn-logout').classList.remove('hidden');
+
+            const pill = document.getElementById('role-pill');
+            pill.textContent = "COBRADOR";
+            pill.className = "px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+            pill.classList.remove('hidden');
+
+            document.getElementById('user-role-badge').textContent = currentCobrador.nombre || 'Cobrador';
+            document.getElementById('header-bcv-badge').classList.remove('hidden');
+
+            await loadSystemConfig();
+            await Promise.all([
+                loadInventarioBase(),
+                loadInventarioAsignado(),
+                loadUsuarios(),
+                loadRutas(),
+                loadClientes(),
+                loadPagosRecientes()
+            ]);
+
+            // Refrescar vínculo UUID por si el Máster actualizó rutas
+            const urMatch = allUsuariosRuta.find(ur => String(ur.clave || '').trim() === String(currentCobrador.pin || '').trim());
+            if (urMatch) {
+                currentCobrador.urId = urMatch.id;
+                currentCobrador.rutaNombre = urMatch.nombre;
+            }
+            renderCobradorView();
+        }
+
+        function switchCobradorTab(tab) {
+            ['ruta', 'mi-stock', 'rendicion'].forEach(t => {
+                document.getElementById('cview-' + t).classList.add('hidden');
+                document.getElementById('ctab-' + t).classList.remove('tab-active');
+                document.getElementById('ctab-' + t).classList.add('text-slate-400');
+            });
+            document.getElementById('cview-' + tab).classList.remove('hidden');
+            document.getElementById('ctab-' + tab).classList.add('tab-active');
+            document.getElementById('ctab-' + tab).classList.remove('text-slate-400');
+        }
+
+        // ==========================================
+        // TASA BCV EN VIVO Y CONFIGURACIÓN SISTEMA
+        // ==========================================
+        async function fetchLiveBCV(silent = false) {
+            const statusEl = document.getElementById('live-bcv-status');
+            if (statusEl) statusEl.textContent = "Consultando BCV...";
+            try {
+                const res = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
+                const data = await res.json();
+                if (data && data.promedio) {
+                    liveFetchedBCV = parseFloat(data.promedio).toFixed(2);
+                    if (statusEl) statusEl.textContent = `Bs. ${liveFetchedBCV} (BCV Oficial)`;
+                    const btnApply = document.getElementById('btn-apply-bcv');
+                    if (btnApply) btnApply.classList.remove('hidden');
+
+                    if (systemConfig && systemConfig.modo_tasa === 'BCV' && parseFloat(systemConfig.tasa_bcv) !== parseFloat(liveFetchedBCV)) {
+                        document.getElementById('cfg-tasa-bcv').value = liveFetchedBCV;
+                        document.getElementById('header-tasa-val').textContent = `Bs. ${liveFetchedBCV}`;
+                    }
+                }
+            } catch (e) {
+                if (statusEl && !silent) statusEl.textContent = "No disponible (usar ajuste manual)";
+            }
+        }
+
+        function applyLiveBCV() {
+            if (!liveFetchedBCV) return;
+            document.getElementById('cfg-tasa-bcv').value = liveFetchedBCV;
+            document.getElementById('header-tasa-val').textContent = `Bs. ${liveFetchedBCV}`;
+        }
+
+        async function loadSystemConfig() {
+            const { data } = await sbClient.from('configuracion_sistema').select('*').limit(1).maybeSingle();
+            if (data) {
+                systemConfig = data;
+                const tasa = parseFloat(data.tasa_bcv || 0).toFixed(2);
+                document.getElementById('header-tasa-val').textContent = `Bs. ${tasa}`;
+                if (document.getElementById('cfg-tasa-bcv')) {
+                    document.getElementById('cfg-tasa-bcv').value = data.tasa_bcv || '';
+                    document.getElementById('cfg-modo-tasa').value = data.modo_tasa || 'BCV';
+                    document.getElementById('cfg-telefono-master').value = data.telefono_master || '';
+                    document.getElementById('cfg-datos-bancarios').value = data.datos_bancarios || '';
+                    document.getElementById('cfg-url-qr').value = data.url_qr_pago || '';
+                    previewQR();
+                }
+            }
+        }
+
+
+        function normalizeImageUrl(rawUrl) {
+            const url = (rawUrl || '').trim();
+            if (!url) return '';
+            // Detectar enlaces de Google Drive: /file/d/ID/view o ?id=ID
+            const m1 = url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+            const m2 = url.match(/drive\.google\.com\/(?:open|uc)\?.*id=([a-zA-Z0-9_-]+)/);
+            const fileId = (m1 && m1[1]) || (m2 && m2[1]);
+            if (fileId) {
+                return `https://lh3.googleusercontent.com/d/${fileId}`;
+            }
+            return url;
+        }
+
+        function previewQR() {
+            const rawUrl = document.getElementById('cfg-url-qr').value.trim();
+            const box = document.getElementById('qr-preview-box');
+            const img = document.getElementById('qr-preview-img');
+            if (!rawUrl) {
+                box.classList.add('hidden');
+                return;
+            }
+            const directUrl = normalizeImageUrl(rawUrl);
+            const driveMatch = rawUrl.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+            img.onerror = function() {
+                if (driveMatch && !img.dataset.triedUc) {
+                    img.dataset.triedUc = '1';
+                    img.src = `https://drive.google.com/uc?export=view&id=${driveMatch[1]}`;
+                } else {
+                    alert('No se pudo cargar la imagen del QR. Si es de Google Drive, asegúrate de poner el archivo como "Cualquier persona con el enlace" (Público).');
+                }
+            };
+            delete img.dataset.triedUc;
+            img.src = directUrl;
+            box.classList.remove('hidden');
+        }
+
+        async function saveSystemConfig(e) {
+            e.preventDefault();
+            const payload = {
+                tasa_bcv: parseFloat(document.getElementById('cfg-tasa-bcv').value) || 0,
+                modo_tasa: document.getElementById('cfg-modo-tasa').value,
+                telefono_master: document.getElementById('cfg-telefono-master').value.trim(),
+                datos_bancarios: document.getElementById('cfg-datos-bancarios').value.trim(),
+                url_qr_pago: normalizeImageUrl(document.getElementById('cfg-url-qr').value.trim()),
+                ultima_actualizacion: new Date().toISOString()
+            };
+
+            const res = (systemConfig && systemConfig.id)
+                ? await sbClient.from('configuracion_sistema').update(payload).eq('id', systemConfig.id)
+                : await sbClient.from('configuracion_sistema').insert([payload]);
+
+            if (res.error) alert("Error: " + res.error.message);
+            else { alert("Configuración guardada."); loadSystemConfig(); }
+        }
+
+        async function updateMasterPassword(e) {
+            e.preventDefault();
+            const p1 = document.getElementById('sec-new-pass').value;
+            const p2 = document.getElementById('sec-confirm-pass').value;
+            if (p1 !== p2) return alert("Las contraseñas no coinciden.");
+            const { error } = await sbClient.auth.updateUser({ password: p1 });
+            if (error) alert("Error: " + error.message);
+            else { alert("Contraseña Máster actualizada."); document.getElementById('sec-new-pass').value = ""; document.getElementById('sec-confirm-pass').value = ""; }
+        }
+
+        // ==========================================
+        // INVENTARIO BASE Y ASIGNACIÓN (inventario_base / inventario_asignado / movimientos_inventario)
+        // Columnas reales verificadas en inventario_base: codigo, nombre, tipo_rubro, unidad_medida, stock_base, precio_usd, created_at
+        // ==========================================
+        async function loadInventarioBase() {
+            const { data } = await sbClient.from('inventario_base').select('*').order('created_at', { ascending: false });
+            allInventarioBase = data || [];
+            renderInventarioBase();
+        }
+
+        function renderInventarioBase() {
+            const container = document.getElementById('inventario-base-list');
+            if (!container) return;
+            if (allInventarioBase.length === 0) {
+                container.innerHTML = `<div class="col-span-full text-center py-8 text-slate-500 text-sm">No hay productos en inventario base. Crea el primero arriba.</div>`;
+                return;
+            }
+            const tasa = parseFloat(systemConfig?.tasa_bcv || 0);
+            container.innerHTML = allInventarioBase.map(p => {
+                const nombre = getProdName(p);
+                const precio = getProdPrice(p);
+                const stock = getProdStock(p);
+                const unidad = p.unidad_medida || 'unid.';
+                return `
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-2">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <h4 class="font-bold text-white text-sm">${nombre}</h4>
+                            <span class="text-[10px] text-slate-500">${p.codigo ? `SKU: ${p.codigo} • ` : ''}${unidad}</span>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-lg text-xs font-bold ${stock > 5 ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'}">
+                            Stock: ${stock}
+                        </span>
+                    </div>
+                    <div class="flex justify-between items-center pt-2 border-t border-slate-800 text-xs">
+                        <div>
+                            <span class="text-white font-bold">$${precio.toFixed(2)}</span>
+                            ${tasa > 0 ? `<span class="text-slate-400 ml-1">(Bs. ${(precio * tasa).toFixed(2)})</span>` : ''}
+                        </div>
+                        <div class="flex gap-1.5">
+                            <button onclick="editProductBase('${p.id}')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg" title="Editar">
+                                <i class="fa-solid fa-pen"></i>
+                            </button>
+                            <button onclick="deleteProductBase('${p.id}')" class="px-2.5 py-1 bg-red-600/20 hover:bg-red-600/30 text-red-400 rounded-lg" title="Eliminar">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function openProductModal() {
+            document.getElementById('prod-id').value = "";
+            document.getElementById('prod-nombre').value = "";
+            document.getElementById('prod-precio').value = "";
+            document.getElementById('prod-stock').value = "";
+            document.getElementById('prod-rubro').value = "General";
+            document.getElementById('prod-codigo').value = "";
+            document.getElementById('prod-unidad').value = "Unidad";
+            document.getElementById('modal-producto').classList.remove('hidden');
+        }
+
+        function editProductBase(id) {
+            const p = allInventarioBase.find(x => String(x.id) === String(id));
+            if (!p) return;
+            document.getElementById('prod-id').value = p.id;
+            document.getElementById('prod-nombre').value = getProdName(p);
+            document.getElementById('prod-precio').value = getProdPrice(p);
+            document.getElementById('prod-stock').value = getProdStock(p);
+            document.getElementById('prod-rubro').value = p.tipo_rubro || 'General';
+            document.getElementById('prod-codigo').value = p.codigo || '';
+            document.getElementById('prod-unidad').value = p.unidad_medida || 'Unidad';
+            document.getElementById('modal-producto').classList.remove('hidden');
+        }
+
+        async function saveProductBase(e) {
+            e.preventDefault();
+            const id = document.getElementById('prod-id').value;
+            const nombreVal = document.getElementById('prod-nombre').value.trim();
+            const precioVal = parseFloat(document.getElementById('prod-precio').value) || 0;
+            const stockVal = parseInt(document.getElementById('prod-stock').value) || 0;
+            const rubroVal = document.getElementById('prod-rubro').value.trim() || 'General';
+            const codigoVal = document.getElementById('prod-codigo').value.trim() || ('PRD-' + Math.floor(1000 + Math.random() * 9000));
+            const unidadVal = document.getElementById('prod-unidad').value.trim() || 'Unidad';
+
+            const existing = id ? allInventarioBase.find(x => String(x.id) === String(id)) : allInventarioBase[0];
+            let payload = {
+                nombre: nombreVal,
+                tipo_rubro: rubroVal,
+                codigo: codigoVal,
+                unidad_medida: unidadVal,
+                stock_base: stockVal,
+                precio_usd: precioVal
+            };
+
+            if (existing) {
+                delete payload.stock_base;
+                payload[getStockKey(existing)] = stockVal;
+                if ('precio_usd' in existing) payload.precio_usd = precioVal;
+                else if ('precio' in existing) { delete payload.precio_usd; payload.precio = precioVal; }
+                else if ('precio_venta' in existing) { delete payload.precio_usd; payload.precio_venta = precioVal; }
+            }
+
+            const res = id
+                ? await smartMutate('inventario_base', 'update', payload, 'id', id)
+                : await smartMutate('inventario_base', 'insert', payload);
+
+            if (res.error) alert("Error guardando producto: " + res.error.message);
+            else {
+                const localPrecios = JSON.parse(localStorage.getItem('cr_precios_backup') || '{}');
+                if (id) localPrecios[String(id)] = precioVal;
+                if (nombreVal) localPrecios['nom_' + nombreVal.toLowerCase()] = precioVal;
+                localStorage.setItem('cr_precios_backup', JSON.stringify(localPrecios));
+
+                document.getElementById('modal-producto').classList.add('hidden');
+                await loadInventarioBase();
+                updateMasterKPIs();
+            }
+        }
+
+        async function deleteProductBase(id) {
+            if (!confirm("¿Eliminar este producto del inventario base?")) return;
+            const { error } = await sbClient.from('inventario_base').delete().eq('id', id);
+            if (error) alert("Error eliminando producto: " + error.message);
+            else loadInventarioBase();
+        }
+
+        async function loadInventarioAsignado() {
+            const { data } = await sbClient.from('inventario_asignado').select('*');
+            allInventarioAsignado = data || [];
+            renderInventarioAsignadoMaster();
+        }
+
+        // Compara si un registro de inventario_asignado pertenece a un cobrador (soporta bigint o UUID)
+        function matchAsigToCobrador(asig, uObj, urObj) {
+            const targetId = String(asig.usuario_id ?? asig.cobrador_id ?? '');
+            if (!targetId) return false;
+            if (uObj && String(uObj.id) === targetId) return true;
+            if (urObj && String(urObj.id) === targetId) return true;
+            return false;
+        }
+
+        function renderInventarioAsignadoMaster() {
+            const container = document.getElementById('inventario-asignado-master-list');
+            if (!container) return;
+            const activos = allInventarioAsignado.filter(a => getAsigQty(a) > 0);
+            if (activos.length === 0) {
+                container.innerHTML = `<p class="text-slate-500 text-xs text-center py-4">Ningún cobrador tiene mercancía asignada actualmente.</p>`;
+                return;
+            }
+            container.innerHTML = activos.map(a => {
+                const targetId = String(a.usuario_id ?? a.cobrador_id ?? '');
+                const usr = allUsuarios.find(u => String(u.id) === targetId);
+                const ur = allUsuariosRuta.find(x => String(x.id) === targetId);
+                const cobNombre = usr ? getUserName(usr) : (ur ? ur.usuario : ('ID ' + targetId));
+                const prod = allInventarioBase.find(p => String(p.id) === String(a.producto_id));
+                const cant = getAsigQty(a);
+                return `
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex justify-between items-center text-xs">
+                    <div>
+                        <span class="font-bold text-white">${getProdName(prod)}</span>
+                        <span class="text-slate-400 block">Cobrador: <b class="text-sky-400">${cobNombre}</b></span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-1 bg-sky-500/15 text-sky-400 font-bold rounded-lg">${cant} unid.</span>
+                        <button onclick="devolverStockABase('${a.id}')" class="px-2 py-1 bg-amber-600/20 hover:bg-amber-600/30 text-amber-400 rounded-lg text-[11px]" title="Devolver al Almacén Base">
+                            <i class="fa-solid fa-rotate-left"></i> Devolver
+                        </button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        async function devolverStockABase(asigId) {
+            const asig = allInventarioAsignado.find(a => String(a.id) === String(asigId));
+            if (!asig) return;
+            const cant = getAsigQty(asig);
+            if (!confirm(`¿Devolver ${cant} unidades al Inventario Base?`)) return;
+
+            const prod = allInventarioBase.find(p => String(p.id) === String(asig.producto_id));
+            if (prod) {
+                const sKey = getStockKey(prod);
+                await smartMutate('inventario_base', 'update', { [sKey]: getProdStock(prod) + cant }, 'id', prod.id);
+            }
+            const qKey = getAsigQtyKey(asig);
+            await sbClient.from('inventario_asignado').update({ [qKey]: 0 }).eq('id', asig.id);
+            loadAllMasterData();
+        }
+
+        function openAssignStockModal() {
+            const selCob = document.getElementById('assign-cobrador-id');
+            const selProd = document.getElementById('assign-producto-id');
+            selCob.innerHTML = allUsuarios.map(u => `<option value="${u.id}">${getUserName(u)} (PIN: ${getUserPin(u) || 'N/A'})</option>`).join('');
+            selProd.innerHTML = allInventarioBase.map(p => `<option value="${p.id}">${getProdName(p)} (Disp: ${getProdStock(p)})</option>`).join('');
+            document.getElementById('assign-cantidad').value = 1;
+            document.getElementById('modal-asignar-stock').classList.remove('hidden');
+        }
+
+        async function assignStockToCobrador(e) {
+            e.preventDefault();
+            const cobradorId = document.getElementById('assign-cobrador-id').value;
+            const productoId = document.getElementById('assign-producto-id').value;
+            const cant = parseInt(document.getElementById('assign-cantidad').value) || 0;
+
+            const prod = allInventarioBase.find(p => String(p.id) === String(productoId));
+            const currentStock = getProdStock(prod);
+            if (!prod || cant > currentStock) return alert("Stock insuficiente en inventario base.");
+
+            const uObj = allUsuarios.find(u => String(u.id) === String(cobradorId));
+            const urObj = findURForUsuario(uObj);
+            // Usar UUID de usuarios_ruta si existe, o el ID de Usuarios como respaldo
+            const targetUserId = urObj ? urObj.id : cobradorId;
+
+            // 1. Descontar de inventario_base usando la columna exacta
+            const stockCol = getStockKey(prod);
+            const updBase = await smartMutate('inventario_base', 'update', { [stockCol]: currentStock - cant }, 'id', productoId);
+            if (updBase.error) return alert("Error descontando inventario base: " + updBase.error.message);
+
+            // 2. Sumar o insertar en inventario_asignado usando smartMutate para autodetectar el nombre exacto de columna de cantidad
+            const existing = allInventarioAsignado.find(a => 
+                matchAsigToCobrador(a, uObj, urObj) && 
+                String(a.producto_id) === String(productoId)
+            );
+            if (existing) {
+                const qKey = getAsigQtyKey(existing);
+                const updAsig = await smartMutate('inventario_asignado', 'update', { [qKey]: getAsigQty(existing) + cant }, 'id', existing.id);
+                if (updAsig.error) return alert("Error actualizando inventario asignado: " + updAsig.error.message);
+            } else {
+                let insAsig = await smartMutate('inventario_asignado', 'insert', {
+                    usuario_id: targetUserId,
+                    producto_id: productoId,
+                    cantidad: cant
+                });
+                // Si la FK de inventario_asignado apunta a Usuarios (bigint) en lugar de UUID, reintentar con cobradorId
+                if (insAsig.error && urObj) {
+                    insAsig = await smartMutate('inventario_asignado', 'insert', {
+                        usuario_id: cobradorId,
+                        producto_id: productoId,
+                        cantidad: cant
+                    });
+                }
+                if (insAsig.error) return alert("Error asignando inventario: " + insAsig.error.message);
+            }
+
+            // 3. Registrar en movimientos_inventario con smartMutate
+            await smartMutate('movimientos_inventario', 'insert', {
+                producto_id: productoId,
+                tipo_movimiento: 'ASIGNACION_RUTA',
+                cantidad: cant,
+                usuario_id: targetUserId
+            });
+
+            document.getElementById('modal-asignar-stock').classList.add('hidden');
+            alert("Mercancía asignada con éxito.");
+            loadAllMasterData();
+        }
+
+        // ==========================================
+        // USUARIOS COBRADORES Y RUTAS (Usuarios + usuarios_ruta + rutas)
+        // ==========================================
+        async function loadUsuarios() {
+            const { data } = await sbClient.from('Usuarios').select('*');
+            allUsuarios = data || [];
+            renderUsuarios();
+        }
+
+        function renderUsuarios() {
+            const container = document.getElementById('cobradores-list');
+            if (!container) return;
+            if (allUsuarios.length === 0) {
+                container.innerHTML = `<p class="text-slate-500 text-xs text-center py-6">No hay cobradores registrados. Crea uno con su PIN.</p>`;
+                return;
+            }
+            container.innerHTML = allUsuarios.map(u => {
+                const ur = findURForUsuario(u);
+                const rutaAsignada = ur ? ur.nombre : 'Sin ruta vinculada';
+                const comision = ur && ur.porcentaje_comision ? `${ur.porcentaje_comision}%` : null;
+                return `
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h4 class="font-bold text-white text-sm">${getUserName(u)}</h4>
+                            <span class="px-2 py-0.5 text-[10px] rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/30 font-semibold">
+                                <i class="fa-solid fa-route mr-0.5"></i> ${rutaAsignada}
+                            </span>
+                            ${comision ? `<span class="text-[10px] text-slate-400">Com: ${comision}</span>` : ''}
+                        </div>
+                        <p class="text-xs text-slate-400 mt-0.5">${u.Telefono || u.telefono || 'Sin teléfono'}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 self-end sm:self-center flex-wrap">
+                        <span class="px-2.5 py-1 bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-mono font-bold">
+                            PIN: ${getUserPin(u) || '----'}
+                        </span>
+                        <button onclick="sendWhatsAppAccesoCobrador('${u.id}')" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow" title="Enviar Enlace y PIN por WhatsApp">
+                            <i class="fa-brands fa-whatsapp text-sm"></i> Enviar Acceso
+                        </button>
+                        <button onclick="editCobradorUser('${u.id}')" class="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs" title="Editar Cobrador">
+                            <i class="fa-solid fa-pen"></i>
+                        </button>
+                        <button onclick="deleteCobradorUser('${u.id}')" class="p-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 rounded-lg text-xs" title="Eliminar Cobrador">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function toggleNuevaRutaInput() {
+            const sel = document.getElementById('usr-ruta-select').value;
+            const box = document.getElementById('usr-nueva-ruta-box');
+            if (sel === '__NEW__') box.classList.remove('hidden');
+            else box.classList.add('hidden');
+        }
+
+        function populateUserRutaDropdown(selectedRutaName = '') {
+            const sel = document.getElementById('usr-ruta-select');
+            if (!sel) return;
+            const nombresUnicos = [...new Set(allRutas.map(r => r.nombre).filter(Boolean))];
+            let opts = `<option value="__NEW__">+ Crear nueva ruta...</option>`;
+            nombresUnicos.forEach(nom => {
+                opts += `<option value="${nom}">${nom}</option>`;
+            });
+            sel.innerHTML = opts;
+            if (selectedRutaName && nombresUnicos.includes(selectedRutaName)) {
+                sel.value = selectedRutaName;
+                toggleNuevaRutaInput();
+            } else if (selectedRutaName) {
+                sel.value = '__NEW__';
+                document.getElementById('usr-nueva-ruta-nombre').value = selectedRutaName;
+                toggleNuevaRutaInput();
+            } else {
+                sel.value = '__NEW__';
+                document.getElementById('usr-nueva-ruta-nombre').value = '';
+                toggleNuevaRutaInput();
+            }
+        }
+
+        function openUserModal() {
+            document.getElementById('modal-usuario-title').textContent = "Registrar Cobrador con PIN y Ruta";
+            document.getElementById('usr-edit-id').value = "";
+            document.getElementById('usr-edit-ur-id').value = "";
+            document.getElementById('usr-nombre').value = "";
+            document.getElementById('usr-telefono').value = "";
+            document.getElementById('usr-pin').value = Math.floor(1000 + Math.random() * 9000);
+            document.getElementById('usr-comision').value = "0";
+            document.getElementById('usr-datos-bancarios').value = "";
+            populateUserRutaDropdown('');
+            document.getElementById('modal-usuario').classList.remove('hidden');
+        }
+
+        function editCobradorUser(id) {
+            const u = allUsuarios.find(x => String(x.id) === String(id));
+            if (!u) return;
+            const ur = findURForUsuario(u);
+
+            document.getElementById('modal-usuario-title').textContent = "Editar Cobrador y Ruta";
+            document.getElementById('usr-edit-id').value = u.id;
+            document.getElementById('usr-edit-ur-id').value = ur ? ur.id : "";
+            document.getElementById('usr-nombre').value = getUserName(u);
+            document.getElementById('usr-telefono').value = u.Telefono || u.telefono || "";
+            document.getElementById('usr-pin').value = getUserPin(u);
+            document.getElementById('usr-comision').value = ur ? (ur.porcentaje_comision || 0) : 0;
+            document.getElementById('usr-datos-bancarios').value = u['Datos Bancarios'] || "";
+            populateUserRutaDropdown(ur ? ur.nombre : '');
+            document.getElementById('modal-usuario').classList.remove('hidden');
+        }
+
+        async function saveCobradorUser(e) {
+            e.preventDefault();
+            const editId = document.getElementById('usr-edit-id').value;
+            const editUrId = document.getElementById('usr-edit-ur-id').value;
+
+            const nombre = document.getElementById('usr-nombre').value.trim();
+            const telefono = document.getElementById('usr-telefono').value.trim();
+            const pin = document.getElementById('usr-pin').value.trim();
+            const comision = parseFloat(document.getElementById('usr-comision').value) || 0;
+            const datosBancarios = document.getElementById('usr-datos-bancarios').value.trim();
+
+            const rutaSel = document.getElementById('usr-ruta-select').value;
+            const rutaNombre = rutaSel === '__NEW__'
+                ? document.getElementById('usr-nueva-ruta-nombre').value.trim()
+                : rutaSel;
+
+            if (!rutaNombre) return alert("Por favor indica o selecciona el nombre de la ruta para este cobrador.");
+
+            // 1. Guardar / Actualizar en tabla Usuarios (Columnas exactas: Nombre, Telefono, pin, rol, Rol, activo, Datos Bancarios)
+            const usuarioPayload = {
+                Nombre: nombre,
+                nombre: nombre,
+                Telefono: telefono,
+                pin: pin,
+                rol: 'cobrador',
+                Rol: 'cobrador',
+                activo: true,
+                "Datos Bancarios": datosBancarios
+            };
+
+            const resU = editId
+                ? await sbClient.from('Usuarios').update(usuarioPayload).eq('id', editId)
+                : await sbClient.from('Usuarios').insert([usuarioPayload]);
+
+            if (resU.error) return alert("Error en tabla Usuarios: " + resU.error.message);
+
+            // 2. Guardar / Actualizar en tabla usuarios_ruta (Columnas exactas: id [uuid], nombre [ruta], usuario [cobrador], clave [pin], rol, porcentaje_comision, activo)
+            const urPayload = {
+                nombre: rutaNombre,
+                usuario: nombre,
+                clave: pin,
+                rol: 'cobrador',
+                porcentaje_comision: comision,
+                activo: true
+            };
+
+            let urUuid = editUrId;
+            if (editUrId) {
+                const resUR = await sbClient.from('usuarios_ruta').update(urPayload).eq('id', editUrId);
+                if (resUR.error) return alert("Error actualizando usuarios_ruta: " + resUR.error.message);
+            } else {
+                const resUR = await sbClient.from('usuarios_ruta').insert([urPayload]).select().single();
+                if (resUR.error) return alert("Error vinculando en usuarios_ruta: " + resUR.error.message);
+                urUuid = resUR.data?.id;
+            }
+
+            // 3. Asegurar que la ruta exista en tabla rutas y quede anclada al UUID de usuarios_ruta
+            const existingRuta = allRutas.find(r => String(r.nombre || '').toLowerCase().trim() === rutaNombre.toLowerCase().trim());
+            if (existingRuta) {
+                if (urUuid) {
+                    await sbClient.from('rutas').update({ usuario_id: urUuid, activa: true }).eq('id', existingRuta.id);
+                }
+            } else {
+                await sbClient.from('rutas').insert([{
+                    nombre: rutaNombre,
+                    usuario_id: urUuid || null,
+                    activa: true,
+                    estado: 'Activa'
+                }]);
+            }
+
+            document.getElementById('modal-usuario').classList.add('hidden');
+            await loadAllMasterData();
+            if (telefono && confirm(`Cobrador "${nombre}" vinculado a la ruta "${rutaNombre}".\n\n¿Deseas enviarle ahora mismo su enlace de acceso y PIN por WhatsApp?`)) {
+                sendWhatsAppAccesoCobradorByData(nombre, telefono, pin, rutaNombre);
+            }
+        }
+
+        function getAppBaseUrl() {
+            return window.location.origin + window.location.pathname;
+        }
+
+        function sendWhatsAppAccesoCobrador(userId) {
+            const u = allUsuarios.find(x => String(x.id) === String(userId));
+            if (!u) return;
+            const nombre = getUserName(u);
+            const telefono = u.Telefono || u.telefono || '';
+            const pin = getUserPin(u);
+            const ur = findURForUsuario(u);
+            const rutaNombre = ur ? ur.nombre : 'Ruta Asignada';
+            sendWhatsAppAccesoCobradorByData(nombre, telefono, pin, rutaNombre);
+        }
+
+        function sendWhatsAppAccesoCobradorByData(nombre, telefono, pin, rutaNombre) {
+            const phone = formatPhoneVE(telefono);
+            if (!phone) return alert("Este cobrador no tiene un número de teléfono válido registrado. Edítalo con el lapicito para agregar su WhatsApp.");
+
+            const baseUrl = getAppBaseUrl();
+            const sbKeyStored = localStorage.getItem('cr_sb_key') || '';
+            const sbUrlStored = localStorage.getItem('cr_sb_url') || DEFAULT_SUPABASE_URL;
+            const linkDirecto = `${baseUrl}?modo=cobrador&pin=${encodeURIComponent(pin)}${sbKeyStored ? `&sb_url=${encodeURIComponent(sbUrlStored)}&sb_key=${encodeURIComponent(sbKeyStored)}` : ''}`;
+
+            const msg = `✅ *¡YA ESTÁS VINCULADO AL SISTEMA - CONTROL RUTAS!*\n\n` +
+                `Hola *${nombre}*, ya tienes tu perfil activo para comenzar a trabajar.\n\n` +
+                `📍 *Ruta Asignada:* ${rutaNombre}\n` +
+                `🔑 *Tu Código PIN:* *${pin}*\n\n` +
+                `📲 *Ingresa directo al sistema aquí:*\n${linkDirecto}\n\n` +
+                `_(Al tocar el enlace entrarás directamente a tu panel de clientes, inventario y cobros)_`;
+
+            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+        }
+
+        async function deleteCobradorUser(id) {
+            const u = allUsuarios.find(x => String(x.id) === String(id));
+            if (!u) return;
+            const nombre = getUserName(u);
+            if (!confirm(`¿Seguro que deseas eliminar al cobrador "${nombre}" y desvincular su acceso?`)) return;
+
+            const ur = findURForUsuario(u);
+            if (ur) {
+                // Desvincular rutas que apunten a este UUID antes de borrar
+                await sbClient.from('rutas').update({ usuario_id: null }).eq('usuario_id', ur.id);
+                await sbClient.from('usuarios_ruta').delete().eq('id', ur.id);
+            }
+
+            const { error } = await sbClient.from('Usuarios').delete().eq('id', id);
+            if (error) return alert("Error eliminando cobrador: " + error.message);
+
+            loadAllMasterData();
+        }
+
+        async function loadRutas() {
+            const [rRes, urRes] = await Promise.all([
+                sbClient.from('rutas').select('*'),
+                sbClient.from('usuarios_ruta').select('*')
+            ]);
+            allRutas = rRes.data || [];
+            allUsuariosRuta = urRes.data || [];
+            renderRutas();
+            populateRutaSelects();
+        }
+
+        function renderRutas() {
+            const container = document.getElementById('rutas-list');
+            if (!container) return;
+            if (allRutas.length === 0) {
+                container.innerHTML = `<p class="text-slate-500 text-xs text-center py-6">No hay rutas creadas aún.</p>`;
+                return;
+            }
+            container.innerHTML = allRutas.map(r => {
+                // Buscar cobrador vinculado por usuario_id (UUID de usuarios_ruta) o por coincidencia de nombre de ruta
+                const ur = allUsuariosRuta.find(x => String(x.id) === String(r.usuario_id)) ||
+                           allUsuariosRuta.find(x => String(x.nombre || '').toLowerCase().trim() === String(r.nombre || '').toLowerCase().trim());
+                const cobNombre = ur ? ur.usuario : 'Sin asignar';
+                return `
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex justify-between items-center gap-2">
+                    <div>
+                        <h4 class="font-bold text-white text-sm">${r.nombre || 'Ruta'}</h4>
+                        <p class="text-xs text-slate-400">${r.descripcion || ''}</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-1 bg-sky-500/15 text-sky-400 rounded-lg text-xs font-semibold">
+                            <i class="fa-solid fa-motorcycle mr-1"></i> ${cobNombre}
+                        </span>
+                        <button onclick="editRuta('${r.id}')" class="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs" title="Editar Ruta">
+                            <i class="fa-solid fa-pen"></i>
+                        </button>
+                        <button onclick="deleteRuta('${r.id}')" class="p-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 rounded-lg text-xs" title="Eliminar Ruta">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function populateRutaSelects() {
+            const opts = allRutas.map(r => `<option value="${r.id}">${r.nombre}</option>`).join('');
+            const filterSel = document.getElementById('filter-ruta-master');
+            if (filterSel) filterSel.innerHTML = `<option value="">Todas las Rutas</option>` + opts;
+            const cliSel = document.getElementById('cli-ruta-id');
+            if (cliSel) cliSel.innerHTML = `<option value="">Sin ruta específica</option>` + opts;
+        }
+
+        function openRutaModal() {
+            document.getElementById('modal-ruta-title').textContent = "Crear y Anclar Ruta a Cobrador";
+            document.getElementById('ruta-edit-id').value = "";
+            const sel = document.getElementById('ruta-cobrador-ur-id');
+            sel.innerHTML = `<option value="">-- Sin cobrador asignado --</option>` + 
+                allUsuariosRuta.map(ur => `<option value="${ur.id}">${ur.usuario} (Ruta actual: ${ur.nombre || 'N/A'})</option>`).join('');
+            document.getElementById('ruta-nombre').value = "";
+            document.getElementById('ruta-desc').value = "";
+            document.getElementById('modal-ruta').classList.remove('hidden');
+        }
+
+        function editRuta(id) {
+            const r = allRutas.find(x => String(x.id) === String(id));
+            if (!r) return;
+            document.getElementById('modal-ruta-title').textContent = "Editar Ruta";
+            document.getElementById('ruta-edit-id').value = r.id;
+            const sel = document.getElementById('ruta-cobrador-ur-id');
+            sel.innerHTML = `<option value="">-- Sin cobrador asignado --</option>` + 
+                allUsuariosRuta.map(ur => `<option value="${ur.id}">${ur.usuario} (Ruta actual: ${ur.nombre || 'N/A'})</option>`).join('');
+            sel.value = r.usuario_id || "";
+            document.getElementById('ruta-nombre').value = r.nombre || "";
+            document.getElementById('ruta-desc').value = r.descripcion || "";
+            document.getElementById('modal-ruta').classList.remove('hidden');
+        }
+
+        async function saveRuta(e) {
+            e.preventDefault();
+            const editId = document.getElementById('ruta-edit-id').value;
+            const nombre = document.getElementById('ruta-nombre').value.trim();
+            const urId = document.getElementById('ruta-cobrador-ur-id').value || null;
+            const desc = document.getElementById('ruta-desc').value.trim();
+
+            const payload = {
+                nombre: nombre,
+                descripcion: desc,
+                usuario_id: urId,
+                activa: true,
+                estado: 'Activa'
+            };
+
+            const res = editId
+                ? await sbClient.from('rutas').update(payload).eq('id', editId)
+                : await sbClient.from('rutas').insert([payload]);
+
+            if (res.error) return alert("Error guardando ruta: " + res.error.message);
+
+            // Sincronizar también el nombre de ruta en usuarios_ruta si se eligió un cobrador
+            if (urId) {
+                await sbClient.from('usuarios_ruta').update({ nombre: nombre }).eq('id', urId);
+            }
+
+            document.getElementById('modal-ruta').classList.add('hidden');
+            loadAllMasterData();
+        }
+
+        async function deleteRuta(id) {
+            if (!confirm("¿Eliminar esta ruta?")) return;
+            const { error } = await sbClient.from('rutas').delete().eq('id', id);
+            if (error) alert("Error eliminando ruta: " + error.message);
+            else loadAllMasterData();
+        }
+
+        // ==========================================
+        // CLIENTES (MÁSTER Y COBRADOR) + BOTONES VERDES
+        // ==========================================
+        async function loadClientes() {
+            const { data } = await sbClient.from('clientes').select('*').order('created_at', { ascending: false });
+            allClientes = data || [];
+            renderClientesMaster();
+            if (currentRole === 'cobrador') renderClientesCobrador();
+        }
+
+        function renderClientesMaster() {
+            const container = document.getElementById('clientes-master-list');
+            if (!container) return;
+            const q = (document.getElementById('search-cliente-master')?.value || '').toLowerCase();
+            const rutaFilter = document.getElementById('filter-ruta-master')?.value || '';
+
+            const filtered = allClientes.filter(c => {
+                const matchText = (c.nombre_comercio || '').toLowerCase().includes(q) ||
+                                  (c.persona_contacto || '').toLowerCase().includes(q) ||
+                                  (c.telefono || '').includes(q);
+                const matchRuta = !rutaFilter || String(c.ruta_id) === String(rutaFilter);
+                return matchText && matchRuta;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `<div class="col-span-full text-center py-8 text-slate-500 text-sm">No hay clientes que coincidan.</div>`;
+                return;
+            }
+
+            container.innerHTML = filtered.map(c => buildClienteCardHTML(c, true)).join('');
+        }
+
+        function getMisRutaIdsCobrador() {
+            if (!currentCobrador) return [];
+            const ids = new Set();
+            // 1. Por usuario_id (UUID) en tabla rutas
+            allRutas.forEach(r => {
+                if (currentCobrador.urId && String(r.usuario_id) === String(currentCobrador.urId)) ids.add(String(r.id));
+                if (currentCobrador.rutaNombre && String(r.nombre || '').toLowerCase().trim() === currentCobrador.rutaNombre.toLowerCase().trim()) {
+                    ids.add(String(r.id));
+                }
+            });
+            return [...ids];
+        }
+
+        function renderCobradorView() {
+            const misRutaIds = getMisRutaIdsCobrador();
+            const nombresRutas = allRutas.filter(r => misRutaIds.includes(String(r.id))).map(r => r.nombre);
+            const tituloRuta = nombresRutas.length > 0 ? nombresRutas.join(', ') : (currentCobrador.rutaNombre || '');
+
+            document.getElementById('cobrador-ruta-title').textContent = tituloRuta
+                ? `Ruta: ${tituloRuta}` 
+                : `Mis Clientes (${currentCobrador.nombre || 'Cobrador'})`;
+
+            renderClientesCobrador();
+            renderCobradorStock();
+            updateCobradorCaja();
+        }
+
+        function renderClientesCobrador() {
+            const container = document.getElementById('clientes-cobrador-list');
+            if (!container) return;
+            const q = (document.getElementById('search-cliente-cobrador')?.value || '').toLowerCase();
+            const misRutaIds = getMisRutaIdsCobrador();
+
+            const filtered = allClientes.filter(c => {
+                const pertenece = misRutaIds.length === 0 || 
+                                  misRutaIds.includes(String(c.ruta_id)) || 
+                                  (currentCobrador.urId && String(c.registrado_por) === String(currentCobrador.urId)) ||
+                                  (currentCobrador.id && String(c.registrado_por) === String(currentCobrador.id));
+                const matchText = (c.nombre_comercio || '').toLowerCase().includes(q) || (c.persona_contacto || '').toLowerCase().includes(q);
+                return pertenece && matchText;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `<div class="col-span-full text-center py-8 text-slate-500 text-sm">No tienes clientes asignados en esta ruta.</div>`;
+                return;
+            }
+            container.innerHTML = filtered.map(c => buildClienteCardHTML(c, false)).join('');
+        }
+
+        function buildClienteCardHTML(c, isMaster) {
+            const saldo = getClienteSaldo(c);
+            const rutaObj = allRutas.find(r => String(r.id) === String(c.ruta_id));
+            return `
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3 shadow">
+                <div>
+                    <div class="flex justify-between items-start gap-2">
+                        <div>
+                            <h3 class="font-bold text-white text-base">${c.nombre_comercio || 'Sin nombre'}</h3>
+                            <p class="text-xs text-slate-400 mt-0.5"><i class="fa-solid fa-user mr-1"></i> ${c.persona_contacto || 'N/A'} • <i class="fa-solid fa-phone mr-1"></i> ${c.telefono || ''}</p>
+                        </div>
+                        <div class="text-right">
+                            <span class="px-2 py-0.5 text-[10px] rounded-full font-bold ${saldo > 0 ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-emerald-500/15 text-emerald-400'}">
+                                ${saldo > 0 ? `Debe: $${saldo.toFixed(2)}` : 'Al día'}
+                            </span>
+                            ${rutaObj ? `<span class="block text-[10px] text-sky-400 mt-1"><i class="fa-solid fa-route mr-0.5"></i> ${rutaObj.nombre}</span>` : ''}
+                        </div>
+                    </div>
+                    ${c.direccion ? `<p class="text-xs text-slate-500 mt-1.5"><i class="fa-solid fa-location-dot mr-1"></i> ${c.direccion}</p>` : ''}
+                </div>
+
+                <!-- BOTONES VERDES DE ACCIÓN RÁPIDA -->
+                <div class="grid grid-cols-3 gap-2 pt-2.5 border-t border-slate-800">
+                    <button onclick="openOperacionModal('${c.id}')" class="py-2.5 px-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1 shadow">
+                        <i class="fa-solid fa-cart-shopping"></i> Despachar / Cobrar
+                    </button>
+                    <button onclick="sendWhatsAppEstadoCuenta('${c.id}')" class="py-2.5 px-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1">
+                        <i class="fa-brands fa-whatsapp"></i> Cobro / Cuentas
+                    </button>
+                    <button onclick="editCliente('${c.id}')" class="py-2.5 px-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-1">
+                        <i class="fa-solid fa-pen"></i> Editar
+                    </button>
+                </div>
+            </div>`;
+        }
+
+        function getMisItemsAsignadosCobrador() {
+            if (!currentCobrador) return [];
+            return allInventarioAsignado.filter(a => {
+                const targetId = String(a.usuario_id ?? a.cobrador_id ?? '');
+                const matchId = (currentCobrador.urId && targetId === String(currentCobrador.urId)) ||
+                                (currentCobrador.id && targetId === String(currentCobrador.id));
+                return matchId && getAsigQty(a) > 0;
+            });
+        }
+
+        function renderCobradorStock() {
+            const container = document.getElementById('cobrador-stock-list');
+            const misItems = getMisItemsAsignadosCobrador();
+            if (misItems.length === 0) {
+                container.innerHTML = `<p class="text-slate-500 text-xs text-center py-6">No tienes inventario asignado actualmente.</p>`;
+                return;
+            }
+            const tasa = parseFloat(systemConfig?.tasa_bcv || 0);
+            container.innerHTML = misItems.map(item => {
+                const prod = allInventarioBase.find(p => String(p.id) === String(item.producto_id));
+                const nombre = getProdName(prod);
+                const precio = getProdPrice(prod);
+                const cant = getAsigQty(item);
+                return `
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex justify-between items-center">
+                    <div>
+                        <h4 class="font-bold text-white text-sm">${nombre}</h4>
+                        <p class="text-xs text-slate-400">Precio: $${precio.toFixed(2)} ${tasa > 0 ? `(Bs. ${(precio * tasa).toFixed(2)})` : ''}</p>
+                    </div>
+                    <span class="px-3 py-1 bg-emerald-500/15 text-emerald-400 font-bold rounded-lg text-xs">${cant} disp.</span>
+                </div>`;
+            }).join('');
+        }
+
+        // ==========================================
+        // FLUJO BOTÓN VERDE: DESPACHO, COBRO Y WHATSAPP
+        // ==========================================
+        function openOperacionModal(clienteId) {
+            const c = allClientes.find(x => String(x.id) === String(clienteId));
+            if (!c) return;
+
+            document.getElementById('op-cliente-id').value = c.id;
+            document.getElementById('op-cliente-nombre').textContent = c.nombre_comercio;
+            const saldoAnt = getClienteSaldo(c);
+            document.getElementById('op-saldo-anterior').textContent = `$${saldoAnt.toFixed(2)}`;
+
+            const sel = document.getElementById('op-producto-select');
+            let opciones = `<option value="">-- Sin entrega de producto (Solo abono) --</option>`;
+            if (currentRole === 'cobrador') {
+                const misItems = getMisItemsAsignadosCobrador();
+                misItems.forEach(item => {
+                    const p = allInventarioBase.find(x => String(x.id) === String(item.producto_id));
+                    if (p) {
+                        const precio = getProdPrice(p);
+                        const disp = getAsigQty(item);
+                        opciones += `<option value="${p.id}" data-precio="${precio}" data-max="${disp}">${getProdName(p)} ($${precio.toFixed(2)}) - Disp: ${disp}</option>`;
+                    }
+                });
+            } else {
+                allInventarioBase.forEach(p => {
+                    const disp = getProdStock(p);
+                    if (disp > 0) {
+                        const precio = getProdPrice(p);
+                        opciones += `<option value="${p.id}" data-precio="${precio}" data-max="${disp}">${getProdName(p)} ($${precio.toFixed(2)}) - Disp: ${disp}</option>`;
+                    }
+                });
+            }
+            sel.innerHTML = opciones;
+            document.getElementById('op-cantidad').value = 1;
+            document.getElementById('op-monto-pagado').value = saldoAnt > 0 ? saldoAnt.toFixed(2) : "0";
+            recalcOperacion();
+            document.getElementById('modal-operacion').classList.remove('hidden');
+        }
+
+        function closeOperacionModal() {
+            document.getElementById('modal-operacion').classList.add('hidden');
+        }
+
+        function recalcOperacion() {
+            const c = allClientes.find(x => String(x.id) === String(document.getElementById('op-cliente-id').value));
+            const saldoAnt = getClienteSaldo(c);
+            const sel = document.getElementById('op-producto-select');
+            const opt = sel.options[sel.selectedIndex];
+            const precio = parseFloat(opt?.getAttribute('data-precio') || 0);
+            const cant = parseInt(document.getElementById('op-cantidad').value) || 0;
+
+            const totalPedido = precio * cant;
+            const tasa = parseFloat(systemConfig?.tasa_bcv || 0);
+            const totalBs = totalPedido * tasa;
+
+            document.getElementById('op-total-usd').textContent = `$${totalPedido.toFixed(2)}`;
+            document.getElementById('op-total-bs').textContent = `Bs. ${totalBs.toFixed(2)}`;
+
+            const pagado = parseFloat(document.getElementById('op-monto-pagado').value) || 0;
+            const nuevoSaldo = Math.max(0, (saldoAnt + totalPedido) - pagado);
+            document.getElementById('op-nuevo-saldo').textContent = `$${nuevoSaldo.toFixed(2)}`;
+        }
+
+        async function procesarOperacion(e) {
+            e.preventDefault();
+            const clienteId = document.getElementById('op-cliente-id').value;
+            const c = allClientes.find(x => String(x.id) === String(clienteId));
+            if (!c) return;
+
+            const sel = document.getElementById('op-producto-select');
+            const prodId = sel.value;
+            const opt = sel.options[sel.selectedIndex];
+            const precio = parseFloat(opt?.getAttribute('data-precio') || 0);
+            const maxDisp = parseInt(opt?.getAttribute('data-max') || 0);
+            const cant = prodId ? (parseInt(document.getElementById('op-cantidad').value) || 0) : 0;
+
+            if (prodId && cant > maxDisp) return alert("La cantidad supera tu inventario disponible.");
+
+            const saldoAnt = getClienteSaldo(c);
+            const totalPedido = precio * cant;
+            const pagado = parseFloat(document.getElementById('op-monto-pagado').value) || 0;
+            const metodo = document.getElementById('op-metodo-pago').value;
+            const nuevoSaldo = Math.max(0, (saldoAnt + totalPedido) - pagado);
+            const tasa = parseFloat(systemConfig?.tasa_bcv || 0);
+            const actorUuid = currentRole === 'cobrador' ? (currentCobrador.urId || currentCobrador.id || null) : null;
+            const nowIso = new Date().toISOString();
+            const opTag = `OP_${Date.now()}`;
+
+            // 1. Registrar visita/pedido si hubo entrega
+            if (prodId && cant > 0) {
+                const pedPayload = {
+                    cliente_id: clienteId,
+                    usuario_id: actorUuid,
+                    total_usd: totalPedido,
+                    estado: pagado >= totalPedido ? 'Pagado' : 'Pendiente'
+                };
+                let pedRes = await smartMutate('visitas_pedidos', 'insert', pedPayload);
+                if (pedRes.error && currentRole === 'cobrador' && currentCobrador?.id) {
+                    pedRes = await smartMutate('visitas_pedidos', 'insert', { ...pedPayload, usuario_id: currentCobrador.id });
+                }
+                if (pedRes.error) {
+                    await smartMutate('visitas_pedidos', 'insert', { ...pedPayload, usuario_id: null });
+                }
+
+                // Descontar inventario según rol usando la columna exacta
+                if (currentRole === 'cobrador') {
+                    const asig = getMisItemsAsignadosCobrador().find(a => String(a.producto_id) === String(prodId));
+                    if (asig) {
+                        const qKey = getAsigQtyKey(asig);
+                        await smartMutate('inventario_asignado', 'update', { [qKey]: maxDisp - cant }, 'id', asig.id);
+                    }
+                } else {
+                    const prodObj = allInventarioBase.find(p => String(p.id) === String(prodId));
+                    const sKey = getStockKey(prodObj);
+                    await smartMutate('inventario_base', 'update', { [sKey]: maxDisp - cant }, 'id', prodId);
+                }
+            }
+
+            // 2. Registrar pago si pagado > 0 (con respaldo automático si usuario_id apunta a bigint o uuid)
+            if (pagado > 0) {
+                const pagoPayload = {
+                    cliente_id: clienteId,
+                    usuario_id: actorUuid,
+                    monto_usd: pagado,
+                    monto_bs: pagado * tasa,
+                    tasa_bcv: tasa,
+                    metodo_pago: metodo
+                };
+                let pagoRes = await smartMutate('pagos', 'insert', pagoPayload);
+                if (pagoRes.error && currentRole === 'cobrador' && currentCobrador?.id) {
+                    pagoRes = await smartMutate('pagos', 'insert', { ...pagoPayload, usuario_id: currentCobrador.id });
+                }
+                if (pagoRes.error) {
+                    await smartMutate('pagos', 'insert', { ...pagoPayload, usuario_id: null });
+                }
+            }
+
+            // 2B. Espejo garantizado en movimientos_inventario (tabla con RLS abierto y sincronizada entre todos los teléfonos)
+            const opMeta = JSON.stringify({
+                tag: opTag,
+                cli: String(clienteId),
+                ur: currentRole === 'cobrador' ? String(currentCobrador?.urId || '') : 'MASTER',
+                uid: currentRole === 'cobrador' ? String(currentCobrador?.id || '') : 'MASTER',
+                nom: currentRole === 'cobrador' ? (currentCobrador?.nombre || '') : 'Máster',
+                v: Number(totalPedido.toFixed(2)),
+                p: Number(pagado.toFixed(2)),
+                c: cant,
+                m: metodo
+            });
+            await smartMutate('movimientos_inventario', 'insert', {
+                producto_id: prodId || (allInventarioBase[0]?.id || null),
+                tipo_movimiento: `VENTA_COBRO|${opMeta}`,
+                cantidad: cant || 1,
+                usuario_id: actorUuid
+            });
+
+            // Actualización optimista inmediata en memoria para que el marcador suba al instante (0 ms)
+            if (totalPedido > 0) {
+                allPedidos.unshift({
+                    id: opTag,
+                    cliente_id: clienteId,
+                    usuario_id: actorUuid,
+                    total_usd: totalPedido,
+                    created_at: nowIso,
+                    _cant: cant,
+                    _prodId: prodId
+                });
+            }
+            if (pagado > 0) {
+                allPagos.unshift({
+                    id: opTag,
+                    cliente_id: clienteId,
+                    usuario_id: actorUuid,
+                    monto_usd: pagado,
+                    monto_bs: pagado * tasa,
+                    metodo_pago: metodo,
+                    created_at: nowIso
+                });
+            }
+            allMovimientos.unshift({
+                id: opTag,
+                producto_id: prodId,
+                tipo_movimiento: `VENTA_COBRO|${opMeta}`,
+                cantidad: cant || 1,
+                usuario_id: actorUuid,
+                created_at: nowIso
+            });
+
+            // 3. Actualizar saldo del cliente (en columna numérica y sincronizado en nube en 'notas' para todos los teléfonos)
+            setClienteSaldoBackup(clienteId, c.nombre_comercio, nuevoSaldo);
+            const notasActualizadas = buildNotasConSaldo(c.notas, nuevoSaldo);
+            await smartMutate('clientes', 'update', { saldo_pendiente: nuevoSaldo, notas: notasActualizadas }, 'id', clienteId);
+
+            closeOperacionModal();
+
+            // 4. Enviar recibo por WhatsApp
+            const phone = formatPhoneVE(c.telefono);
+            if (phone) {
+                const prodNombre = prodId ? opt.text.split(' ($')[0] : 'Abono a cuenta';
+                const msg = `✅ *RECIBO DE OPERACIÓN - CONTROL RUTAS*\n\n` +
+                    `Comercio: *${c.nombre_comercio}*\n` +
+                    `Detalle: ${prodId ? `${cant}x ${prodNombre} ($${totalPedido.toFixed(2)})` : 'Abono a saldo'}\n` +
+                    `Abono Recibido: *$${pagado.toFixed(2)}* (${metodo})\n` +
+                    (tasa > 0 ? `Equivalente BCV de hoy: Bs. ${(pagado * tasa).toFixed(2)}\n` : '') +
+                    `Saldo Pendiente: *$${nuevoSaldo.toFixed(2)}*` +
+                    (nuevoSaldo > 0 && tasa > 0 ? ` *(Bs. ${(nuevoSaldo * tasa).toFixed(2)} a tasa BCV de hoy)*\n_Nota: El monto en bolívares corresponde al BCV de hoy; si va a depositar en las próximas horas, consulte a su asesor._\n\n` : `\n\n`) +
+                    `¡Gracias por su compra!`;
+                window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+            }
+
+            if (currentRole === 'master') loadAllMasterData();
+            else { await loadClientes(); await loadInventarioAsignado(); await loadPagosRecientes(); renderCobradorView(); }
+        }
+
+        function formatPhoneVE(phone) {
+            let clean = (phone || '').replace(/\D/g, '');
+            if (clean.startsWith('0')) clean = '58' + clean.substring(1);
+            if (!clean.startsWith('58') && clean.length === 10) clean = '58' + clean;
+            return clean;
+        }
+
+        function sendWhatsAppEstadoCuenta(clienteId) {
+            const c = allClientes.find(x => String(x.id) === String(clienteId));
+            if (!c || !c.telefono) return alert("Este cliente no tiene teléfono registrado.");
+
+            const phone = formatPhoneVE(c.telefono);
+            const saldo = getClienteSaldo(c);
+            const tasa = parseFloat(systemConfig?.tasa_bcv || 0);
+            const bancos = systemConfig?.datos_bancarios || "Solicitar datos bancarios";
+            const qr = systemConfig?.url_qr_pago ? `\n\n📲 *Código QR de Pago:*\n${systemConfig.url_qr_pago}` : "";
+
+            const notaBcv = tasa > 0
+                ? `\n⚠️ _Nota importante: El monto reflejado en bolívares corresponde a la tasa BCV del día de hoy (Bs. ${tasa}). Si va a realizar su pago o depósito en las próximas horas, por favor consulte previamente con su asesor para confirmar la tasa vigente._`
+                : '';
+
+            const deudaTxt = saldo > 0 
+                ? `Le recordamos que presenta un saldo pendiente de *$${saldo.toFixed(2)}*` + (tasa > 0 ? ` *(Bs. ${(saldo * tasa).toFixed(2)} a tasa BCV de hoy Bs. ${tasa})*` : '') + `.${notaBcv}\n\n`
+                : `Su cuenta se encuentra al día. Le compartimos nuestros datos oficiales para sus próximos pedidos:${notaBcv}\n\n`;
+
+            const msg = `Estimado cliente *${c.persona_contacto || c.nombre_comercio}*,\n\n` +
+                deudaTxt +
+                `💳 *Métodos de Pago Disponibles (Pago Móvil / Transferencia / Binance):*\n${bancos}${qr}\n\n` +
+                `Por favor envíenos su comprobante por esta vía. ¡Muchas gracias!`;
+
+            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+        }
+
+        // ==========================================
+        // CRUD CLIENTES
+        // ==========================================
+        function openClienteModal(isCobrador = false) {
+            document.getElementById('modal-cliente-title').textContent = "Nuevo Cliente";
+            document.getElementById('cli-id').value = "";
+            document.getElementById('cli-comercio').value = "";
+            document.getElementById('cli-contacto').value = "";
+            document.getElementById('cli-rif').value = "";
+            document.getElementById('cli-telefono').value = "";
+            document.getElementById('cli-tipo').value = "Detal";
+            document.getElementById('cli-saldo').value = "0";
+            document.getElementById('cli-direccion').value = "";
+            document.getElementById('cli-notas').value = "";
+            if (isCobrador && currentCobrador) {
+                const misRutaIds = getMisRutaIdsCobrador();
+                if (misRutaIds.length > 0) document.getElementById('cli-ruta-id').value = misRutaIds[0];
+            }
+            document.getElementById('modal-cliente').classList.remove('hidden');
+        }
+
+        function editCliente(id) {
+            const c = allClientes.find(x => String(x.id) === String(id));
+            if (!c) return;
+            document.getElementById('modal-cliente-title').textContent = "Editar Cliente";
+            document.getElementById('cli-id').value = c.id;
+            document.getElementById('cli-comercio').value = c.nombre_comercio || "";
+            document.getElementById('cli-contacto').value = c.persona_contacto || "";
+            document.getElementById('cli-rif').value = c.documento_rif || c.cedula || c.rif || "";
+            document.getElementById('cli-telefono').value = c.telefono || "";
+            document.getElementById('cli-ruta-id').value = c.ruta_id || "";
+            document.getElementById('cli-tipo').value = c.tipo_cliente || "Detal";
+            document.getElementById('cli-saldo').value = getClienteSaldo(c);
+            document.getElementById('cli-direccion').value = c.direccion || "";
+            document.getElementById('cli-notas').value = getCleanNotas(c.notas);
+            document.getElementById('modal-cliente').classList.remove('hidden');
+        }
+
+        function closeClienteModal() { document.getElementById('modal-cliente').classList.add('hidden'); }
+
+        async function saveCliente(e) {
+            e.preventDefault();
+            const id = document.getElementById('cli-id').value;
+            const rutaVal = document.getElementById('cli-ruta-id').value;
+            const rifRaw = document.getElementById('cli-rif').value.trim();
+
+            const saldoNum = parseFloat(document.getElementById('cli-saldo').value) || 0;
+            const notasConSaldo = buildNotasConSaldo(document.getElementById('cli-notas').value.trim(), saldoNum);
+            const payload = {
+                nombre_comercio: document.getElementById('cli-comercio').value.trim(),
+                persona_contacto: document.getElementById('cli-contacto').value.trim() || null,
+                documento_rif: rifRaw !== '' ? rifRaw : null,
+                telefono: document.getElementById('cli-telefono').value.trim(),
+                ruta_id: rutaVal || null,
+                tipo_cliente: document.getElementById('cli-tipo').value,
+                saldo_pendiente: saldoNum,
+                direccion: document.getElementById('cli-direccion').value.trim() || null,
+                notas: notasConSaldo,
+                estado_cliente: 'Activo'
+            };
+
+            if (!id && currentRole === 'cobrador' && currentCobrador) {
+                payload.registrado_por = currentCobrador.urId || currentCobrador.id || null;
+            }
+
+            const res = id
+                ? await smartMutate('clientes', 'update', payload, 'id', id)
+                : await smartMutate('clientes', 'insert', payload);
+
+            if (res.error) {
+                alert("Error guardando cliente: " + res.error.message);
+            } else {
+                const saldoIngresado = parseFloat(document.getElementById('cli-saldo').value) || 0;
+                const nombreCom = document.getElementById('cli-comercio').value.trim();
+                setClienteSaldoBackup(id || null, nombreCom, saldoIngresado);
+                closeClienteModal();
+                await loadClientes();
+                if (currentRole === 'master') updateMasterKPIs();
+            }
+        }
+
+        // ==========================================
+        // PAGOS, KPIS Y RENDICIÓN DE CUENTAS
+        // ==========================================
+        async function loadPagosRecientes() {
+            const [pRes, pedRes, detRes, movRes] = await Promise.all([
+                sbClient.from('pagos').select('*').order('created_at', { ascending: false }).limit(150),
+                sbClient.from('visitas_pedidos').select('*').order('created_at', { ascending: false }).limit(150),
+                sbClient.from('detalle_pedidos').select('*').limit(300),
+                sbClient.from('movimientos_inventario').select('*').order('created_at', { ascending: false }).limit(200)
+            ]);
+            allPagos = pRes.data || [];
+            allPedidos = pedRes.data || [];
+            allDetallePedidos = detRes.data || [];
+            allMovimientos = movRes.data || [];
+            renderMasterActivity();
+        }
+
+        function renderMasterActivity() {
+            const container = document.getElementById('master-recent-activity');
+            if (!container) return;
+            const ops = getOperacionesUnificadasHoy();
+            if (ops.length === 0 && allPagos.length === 0) {
+                container.innerHTML = `<p class="text-slate-500 text-center py-4">Aún no hay cobros registrados.</p>`;
+                return;
+            }
+            const lista = ops.length > 0 ? ops : allPagos.map(p => {
+                const ur = allUsuariosRuta.find(x => String(x.id) === String(p.usuario_id));
+                const cob = allUsuarios.find(u => String(u.id) === String(p.usuario_id));
+                return {
+                    cliente_id: p.cliente_id,
+                    cobNombre: ur ? ur.usuario : (cob ? getUserName(cob) : 'Máster'),
+                    metodo_pago: p.metodo_pago || 'Pago',
+                    venta_usd: 0,
+                    cobrado_usd: parseFloat(p.monto_usd || 0)
+                };
+            });
+            container.innerHTML = lista.slice(0, 20).map(o => {
+                const cli = allClientes.find(c => String(c.id) === String(o.cliente_id));
+                return `
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex justify-between items-center">
+                    <div>
+                        <span class="font-bold text-white">${cli ? cli.nombre_comercio : 'Cliente'}</span>
+                        <span class="text-slate-400 block text-[11px]">${o.metodo_pago} • ${o.cobNombre || 'Máster'}${o.venta_usd > 0 ? ` • Despacho: $${o.venta_usd.toFixed(2)}` : ''}</span>
+                    </div>
+                    <span class="font-bold text-emerald-400">+$${o.cobrado_usd.toFixed(2)}</span>
+                </div>`;
+            }).join('');
+        }
+
+        function getLocalDateStr(isoStr) {
+            if (!isoStr) return '';
+            const d = new Date(isoStr);
+            if (isNaN(d.getTime())) return String(isoStr).slice(0, 10);
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        }
+
+        // Extraer operaciones unificadas del día desde movimientos_inventario (espejo sincronizado) + pagos + visitas_pedidos
+        function getOperacionesUnificadasHoy() {
+            const hoyLocal = getLocalDateStr(new Date().toISOString());
+            const ops = [];
+            const seenTags = new Set();
+
+            // 1. Leer primero desde movimientos_inventario (VENTA_COBRO|{...}) porque está garantizado con RLS abierto y guarda actor exacto
+            allMovimientos.forEach(m => {
+                if (getLocalDateStr(m.created_at) !== hoyLocal) return;
+                const tm = String(m.tipo_movimiento || '');
+                if (tm.startsWith('VENTA_COBRO|')) {
+                    try {
+                        const meta = JSON.parse(tm.slice('VENTA_COBRO|'.length));
+                        if (meta.tag && seenTags.has(meta.tag)) return;
+                        if (meta.tag) seenTags.add(meta.tag);
+                        ops.push({
+                            id: meta.tag || m.id,
+                            cliente_id: meta.cli || '',
+                            urId: meta.ur || '',
+                            uId: meta.uid || '',
+                            cobNombre: meta.nom || '',
+                            venta_usd: parseFloat(meta.v || 0),
+                            cobrado_usd: parseFloat(meta.p || 0),
+                            unidades: parseInt(meta.c || 0),
+                            producto_id: m.producto_id,
+                            metodo_pago: meta.m || 'Pago',
+                            created_at: m.created_at
+                        });
+                    } catch (e) {}
+                }
+            });
+
+            // 2. Complementar con registros directos de `pagos` que no hayan venido de VENTA_COBRO (por si se insertaron directo)
+            if (ops.length === 0) {
+                allPagos.forEach(p => {
+                    if (getLocalDateStr(p.created_at) !== hoyLocal) return;
+                    const pUid = String(p.usuario_id || '');
+                    ops.push({
+                        id: p.id,
+                        cliente_id: String(p.cliente_id || ''),
+                        urId: pUid,
+                        uId: pUid,
+                        cobNombre: '',
+                        venta_usd: 0,
+                        cobrado_usd: parseFloat(p.monto_usd || 0),
+                        unidades: 0,
+                        producto_id: null,
+                        metodo_pago: p.metodo_pago || 'Pago',
+                        created_at: p.created_at
+                    });
+                });
+                allPedidos.forEach(ped => {
+                    if (getLocalDateStr(ped.created_at) !== hoyLocal) return;
+                    const pUid = String(ped.usuario_id || '');
+                    ops.push({
+                        id: ped.id,
+                        cliente_id: String(ped.cliente_id || ''),
+                        urId: pUid,
+                        uId: pUid,
+                        cobNombre: '',
+                        venta_usd: parseFloat(ped.total_usd || 0),
+                        cobrado_usd: 0,
+                        unidades: ped._cant || 0,
+                        producto_id: ped._prodId || null,
+                        metodo_pago: 'Pedido',
+                        created_at: ped.created_at
+                    });
+                });
+            }
+            return ops;
+        }
+
+        function matchOpToCobrador(op, uObj, urObj, rutaIdsSet) {
+            const uName = uObj ? getUserName(uObj).toLowerCase().trim() : '';
+            const urName = urObj ? String(urObj.usuario || '').toLowerCase().trim() : '';
+            if (urObj && op.urId && String(op.urId) === String(urObj.id)) return true;
+            if (uObj && op.uId && String(op.uId) === String(uObj.id)) return true;
+            if (op.cobNombre) {
+                const cNom = op.cobNombre.toLowerCase().trim();
+                if ((uName && cNom === uName) || (urName && cNom === urName)) return true;
+            }
+            if (!op.urId && !op.uId && !op.cobNombre && rutaIdsSet && rutaIdsSet.size > 0 && op.cliente_id) {
+                const cli = allClientes.find(c => String(c.id) === String(op.cliente_id));
+                if (cli && cli.ruta_id && rutaIdsSet.has(String(cli.ruta_id))) return true;
+            }
+            return false;
+        }
+
+        function updateMasterKPIs() {
+            const stockBase = allInventarioBase.reduce((acc, p) => acc + getProdStock(p), 0);
+            const stockCalle = allInventarioAsignado.reduce((acc, a) => acc + getAsigQty(a), 0);
+            const deudaTotal = allClientes.reduce((acc, c) => acc + getClienteSaldo(c), 0);
+            const tasa = parseFloat(systemConfig?.tasa_bcv || 0);
+
+            const opsHoy = getOperacionesUnificadasHoy();
+            const recaudadoHoy = opsHoy.reduce((acc, o) => acc + o.cobrado_usd, 0);
+
+            // Calcular comisiones y liquidación por cobrador
+            let totalComisionesHoy = 0;
+            const liqContainer = document.getElementById('master-cobradores-liquidacion');
+            if (liqContainer) {
+                if (allUsuarios.length === 0) {
+                    liqContainer.innerHTML = `<p class="text-slate-500 col-span-full text-center py-3">No hay cobradores registrados.</p>`;
+                } else {
+                    liqContainer.innerHTML = allUsuarios.map(u => {
+                        const ur = findURForUsuario(u);
+                        const porc = parseFloat(ur?.porcentaje_comision || 0);
+                        const rutaIds = new Set(
+                            allRutas
+                                .filter(r => (ur && String(r.usuario_id) === String(ur.id)) || (ur && String(r.nombre || '').toLowerCase().trim() === String(ur.nombre || '').toLowerCase().trim()))
+                                .map(r => String(r.id))
+                        );
+
+                        const misOps = opsHoy.filter(o => matchOpToCobrador(o, u, ur, rutaIds));
+                        const cobradoCob = misOps.reduce((acc, o) => acc + o.cobrado_usd, 0);
+                        const vendidoCob = misOps.reduce((acc, o) => acc + o.venta_usd, 0);
+
+                        const baseComision = cobradoCob > 0 ? cobradoCob : vendidoCob;
+                        const comisionUsd = (baseComision * porc) / 100;
+                        const netoEntregar = Math.max(0, cobradoCob - comisionUsd);
+                        totalComisionesHoy += comisionUsd;
+
+                        const stockCob = allInventarioAsignado
+                            .filter(a => matchAsigToCobrador(a, u, ur))
+                            .reduce((acc, a) => acc + getAsigQty(a), 0);
+
+                        return `
+                        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5">
+                            <div class="flex justify-between items-center">
+                                <span class="font-bold text-white">${getUserName(u)} <span class="text-[10px] text-sky-400 font-normal">(${ur ? ur.nombre : 'Sin ruta'})</span></span>
+                                <span class="px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 text-[10px] font-bold">Comisión: ${porc}%</span>
+                            </div>
+                            <div class="grid grid-cols-4 gap-1.5 pt-1 text-[11px]">
+                                <div>
+                                    <span class="text-slate-500 block">Vendido</span>
+                                    <b class="text-sky-400">$${vendidoCob.toFixed(2)}</b>
+                                </div>
+                                <div>
+                                    <span class="text-slate-500 block">Cobrado</span>
+                                    <b class="text-emerald-400">$${cobradoCob.toFixed(2)}</b>
+                                </div>
+                                <div>
+                                    <span class="text-slate-500 block">Su Comisión</span>
+                                    <b class="text-purple-400">$${comisionUsd.toFixed(2)}</b>
+                                </div>
+                                <div>
+                                    <span class="text-slate-500 block">Entrega Neto</span>
+                                    <b class="text-white">$${netoEntregar.toFixed(2)}</b>
+                                </div>
+                            </div>
+                            <div class="text-[10px] text-slate-400 pt-1 border-t border-slate-800/80 flex justify-between">
+                                <span>Mercancía en su poder: <b class="text-slate-200">${stockCob} unid.</b></span>
+                                <span>Operaciones hoy: <b class="text-slate-200">${misOps.length}</b></span>
+                            </div>
+                        </div>`;
+                    }).join('');
+                }
+            }
+
+            const netoEmpresaHoy = Math.max(0, recaudadoHoy - totalComisionesHoy);
+
+            document.getElementById('kpi-recaudado-hoy').textContent = `$${recaudadoHoy.toFixed(2)}`;
+            document.getElementById('kpi-recaudado-bs').textContent = `Bs. ${(recaudadoHoy * tasa).toFixed(2)}`;
+            document.getElementById('kpi-comisiones-hoy').textContent = `$${totalComisionesHoy.toFixed(2)}`;
+            document.getElementById('kpi-neto-hoy').textContent = `$${netoEmpresaHoy.toFixed(2)}`;
+            document.getElementById('kpi-stock-base').textContent = stockBase;
+            document.getElementById('kpi-stock-calle').textContent = stockCalle;
+            document.getElementById('kpi-clientes').textContent = allClientes.length;
+            document.getElementById('kpi-deuda-total').textContent = `$${deudaTotal.toFixed(2)}`;
+            document.getElementById('kpi-deuda-bs').textContent = `Bs. ${(deudaTotal * tasa).toFixed(2)}`;
+        }
+
+        function updateCobradorCaja() {
+            const uObj = allUsuarios.find(u => String(u.id) === String(currentCobrador.id));
+            const urObj = allUsuariosRuta.find(ur => String(ur.id) === String(currentCobrador.urId)) || findURForUsuario(uObj);
+            const porcComision = parseFloat(urObj?.porcentaje_comision || 0);
+            const rutaIdsSet = new Set(getMisRutaIdsCobrador());
+
+            const opsHoy = getOperacionesUnificadasHoy();
+            const misOpsHoy = opsHoy.filter(o => matchOpToCobrador(o, uObj, urObj, rutaIdsSet));
+
+            const totalCobradoUsd = misOpsHoy.reduce((acc, o) => acc + o.cobrado_usd, 0);
+            const totalVendidoUsd = misOpsHoy.reduce((acc, o) => acc + o.venta_usd, 0);
+
+            const baseCom = totalCobradoUsd > 0 ? totalCobradoUsd : totalVendidoUsd;
+            const comisionGanada = (baseCom * porcComision) / 100;
+            const netoEntregar = Math.max(0, totalCobradoUsd - comisionGanada);
+            const tasa = parseFloat(systemConfig?.tasa_bcv || 0);
+
+            const unidEntregadasHoy = misOpsHoy.reduce((acc, o) => acc + (parseInt(o.unidades) || 0), 0);
+
+            // Actualizar marcador superior en "Mis Clientes y Ruta"
+            if (document.getElementById('cob-mini-ventas')) {
+                document.getElementById('cob-mini-ventas').textContent = `$${totalVendidoUsd.toFixed(2)}`;
+                document.getElementById('cob-mini-cobrado').textContent = `$${totalCobradoUsd.toFixed(2)}`;
+                document.getElementById('cob-porc-label').textContent = `${porcComision}%`;
+                document.getElementById('cob-mini-comision').textContent = `$${comisionGanada.toFixed(2)}`;
+                document.getElementById('cob-mini-neto').textContent = `$${netoEntregar.toFixed(2)}`;
+            }
+
+            // Actualizar tarjetas detalladas en "Mi Caja / Cierre"
+            document.getElementById('cob-kpi-ventas').textContent = `$${totalVendidoUsd.toFixed(2)}`;
+            document.getElementById('cob-kpi-unid-vendidas').textContent = `${unidEntregadasHoy} unid. entregadas`;
+            document.getElementById('cob-kpi-usd').textContent = `$${totalCobradoUsd.toFixed(2)}`;
+            document.getElementById('cob-kpi-bs').textContent = `Bs. ${(totalCobradoUsd * tasa).toFixed(2)}`;
+            document.getElementById('cob-kpi-comision').textContent = `$${comisionGanada.toFixed(2)}`;
+            document.getElementById('cob-kpi-com-porc').textContent = `${porcComision}% de comisión`;
+            document.getElementById('cob-kpi-neto').textContent = `$${netoEntregar.toFixed(2)}`;
+
+            // Renderizar tabla de rendición de mercancía del cobrador (Disponible vs Entregada hoy)
+            const mercBox = document.getElementById('cob-rendicion-mercancia-list');
+            if (mercBox) {
+                const misAsig = getMisItemsAsignadosCobrador();
+                if (misAsig.length === 0 && unidEntregadasHoy === 0) {
+                    mercBox.innerHTML = `<p class="text-slate-500 text-center py-3">Sin mercancía asignada actualmente.</p>`;
+                } else {
+                    mercBox.innerHTML = misAsig.map(a => {
+                        const prod = allInventarioBase.find(p => String(p.id) === String(a.producto_id));
+                        const disp = getAsigQty(a);
+                        const entHoy = misOpsHoy
+                            .filter(o => String(o.producto_id) === String(a.producto_id))
+                            .reduce((acc, o) => acc + (parseInt(o.unidades) || 0), 0);
+                        return `
+                        <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex justify-between items-center">
+                            <div>
+                                <span class="font-bold text-white">${getProdName(prod)}</span>
+                                <span class="text-slate-400 block text-[11px]">Entregado hoy: <b class="text-sky-400">${entHoy} unid.</b></span>
+                            </div>
+                            <span class="px-2.5 py-1 bg-emerald-500/15 text-emerald-400 font-bold rounded-lg">Quedan: ${disp}</span>
+                        </div>`;
+                    }).join('');
+                }
+            }
+
+            // Renderizar historial privado de cobros y entregas del día del cobrador
+            const movBox = document.getElementById('cob-mis-movimientos-list');
+            if (movBox) {
+                if (misOpsHoy.length === 0) {
+                    movBox.innerHTML = `<p class="text-slate-500 text-center py-3">Aún no has registrado ventas ni cobros hoy.</p>`;
+                } else {
+                    movBox.innerHTML = misOpsHoy.map(o => {
+                        const cli = allClientes.find(c => String(c.id) === String(o.cliente_id));
+                        return `
+                        <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex justify-between items-center">
+                            <div>
+                                <span class="font-bold text-white">${cli ? cli.nombre_comercio : 'Cliente'}</span>
+                                <span class="text-slate-400 block text-[11px]">${o.metodo_pago || 'Operación'}${o.venta_usd > 0 ? ` • Venta: $${o.venta_usd.toFixed(2)}` : ''}</span>
+                            </div>
+                            <span class="font-bold text-emerald-400">+$${o.cobrado_usd.toFixed(2)}</span>
+                        </div>`;
+                    }).join('');
+                }
+            }
+        }
+
+        async function submitRendicion() {
+            const notas = document.getElementById('rendicion-notas').value.trim();
+            const ventasTxt = document.getElementById('cob-kpi-ventas').textContent;
+            const cobradoTxt = document.getElementById('cob-kpi-usd').textContent;
+            const comisionTxt = document.getElementById('cob-kpi-comision').textContent;
+            const netoTxt = document.getElementById('cob-kpi-neto').textContent;
+            const netoUsd = parseFloat(netoTxt.replace('$', '')) || 0;
+
+            await smartMutate('rendiciones_cuentas', 'insert', {
+                usuario_id: currentCobrador.urId || currentCobrador.id || null,
+                neto_entregado_usd: netoUsd,
+                observaciones: notas
+            });
+
+            const masterPhone = formatPhoneVE(systemConfig?.telefono_master || "584123184756");
+            const msg = `📊 *CIERRE Y RENDICIÓN DE CUENTAS*\n\n` +
+                `👤 Cobrador: *${currentCobrador.nombre}*\n` +
+                `🛒 Ventas del Día: *${ventasTxt}*\n` +
+                `💵 Total Recaudado: *${cobradoTxt}*\n` +
+                `🏅 Comisión Ganada: *${comisionTxt}*\n` +
+                `✅ *Neto a Entregar:* *${netoTxt}*\n` +
+                `📝 Observaciones: ${notas || 'Sin novedades'}`;
+
+            window.open(`https://wa.me/${masterPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+        }
+
+        function setupRealtimeSync() {
+            if (!sbClient) return;
+            sbClient.channel('control-rutas-realtime')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'clientes' }, () => {
+                    loadClientes().then(() => { if (currentRole === 'master') updateMasterKPIs(); });
+                })
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'inventario_base' }, () => {
+                    loadInventarioBase().then(() => { if (currentRole === 'master') updateMasterKPIs(); });
+                })
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'inventario_asignado' }, () => {
+                    loadInventarioAsignado().then(() => {
+                        if (currentRole === 'master') updateMasterKPIs();
+                        else if (currentRole === 'cobrador') renderCobradorStock();
+                    });
+                })
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'pagos' }, () => {
+                    loadPagosRecientes().then(() => {
+                        if (currentRole === 'master') updateMasterKPIs();
+                        else if (currentRole === 'cobrador') updateCobradorCaja();
+                    });
+                })
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'movimientos_inventario' }, () => {
+                    loadPagosRecientes().then(() => {
+                        if (currentRole === 'master') updateMasterKPIs();
+                        else if (currentRole === 'cobrador') updateCobradorCaja();
+                    });
+                })
+                .subscribe();
+        }
+
+        let _syncInterval = null;
+        function startAutoPollingSync() {
+            if (_syncInterval) clearInterval(_syncInterval);
+            _syncInterval = setInterval(async () => {
+                if (!sbClient || !currentRole) return;
+                // No interrumpir si hay un modal abierto escribiendo datos
+                const modalesAbiertos = ['modal-operacion', 'modal-producto', 'modal-asignar-stock', 'modal-usuario', 'modal-ruta', 'modal-cliente', 'modal-supabase']
+                    .some(id => !document.getElementById(id)?.classList.contains('hidden'));
+                if (modalesAbiertos) return;
+
+                if (currentRole === 'master') {
+                    await Promise.all([loadClientes(), loadInventarioBase(), loadInventarioAsignado(), loadPagosRecientes()]);
+                    renderInventarioAsignadoMaster();
+                    updateMasterKPIs();
+                } else if (currentRole === 'cobrador') {
+                    await Promise.all([loadClientes(), loadInventarioBase(), loadInventarioAsignado(), loadPagosRecientes()]);
+                    renderCobradorView();
+                }
+            }, 8000);
+        }
+
+        const _origInitSupabase = initSupabase;
+        initSupabase = function() {
+            _origInitSupabase();
+            setupRealtimeSync();
+            startAutoPollingSync();
+        };
+
+        window.addEventListener('DOMContentLoaded', initSupabase);
+    </script>
+</body>
+</html>
