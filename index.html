@@ -1,0 +1,1854 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#07110d" />
+  <title>Control Rutas — Fitocosmética y Perfumes al 100%</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #07110d;
+      --bg-card: #0e1d17;
+      --bg-card-2: #13271f;
+      --border: #1e3b2f;
+      --green: #10b981;
+      --green-bright: #22c55e;
+      --green-dark: #064e3b;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --blue: #38bdf8;
+      --purple: #a855f7;
+      --text: #f0fdf4;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding-bottom: 40px; }
+    .hidden { display: none !important; }
+
+    /* Topbar */
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: rgba(7, 17, 13, 0.94); backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--green), var(--green-dark));
+      display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; color: #fff;
+    }
+    .brand-title { font-weight: 800; font-size: 15px; line-height: 1.1; }
+    .brand-sub { font-size: 11px; color: var(--muted); }
+    .badge-role {
+      font-size: 10px; font-weight: 800; padding: 3px 7px; border-radius: 6px;
+      background: rgba(16, 185, 129, 0.16); color: var(--green-bright); border: 1px solid rgba(34, 197, 94, 0.35);
+      text-transform: uppercase; letter-spacing: 0.4px;
+    }
+    .bcv-pill {
+      background: var(--bg-card-2); border: 1px solid var(--border);
+      padding: 4px 8px; border-radius: 8px; font-size: 11px; text-align: right; cursor: pointer;
+    }
+    .bcv-pill span { display: block; color: var(--green-bright); font-weight: 700; }
+    .sync-dot {
+      display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green-bright);
+      margin-right: 4px; box-shadow: 0 0 8px var(--green-bright);
+    }
+    .sync-dot.syncing { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+
+    /* Container & Cards */
+    .container { max-width: 760px; margin: 0 auto; padding: 14px; }
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px; margin-bottom: 12px;
+    }
+    .card-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+    /* Tabs */
+    .tabs {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      flex: 1; min-width: max-content; padding: 9px 12px; border-radius: 10px; border: 1px solid transparent;
+      background: transparent; color: var(--muted); font-weight: 700; font-size: 12.5px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+    }
+    .tab-btn.active {
+      background: rgba(16, 185, 129, 0.14); color: var(--green-bright); border-color: rgba(34, 197, 94, 0.35);
+    }
+
+    /* KPI Grid */
+    .kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
+    .kpi {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+    }
+    .kpi-label { font-size: 11px; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+    .kpi-val { font-size: 20px; font-weight: 800; color: var(--green-bright); }
+    .kpi-val.amber { color: var(--amber); }
+    .kpi-val.blue { color: var(--blue); }
+    .kpi-val.red { color: var(--red); }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    /* Buttons & Inputs */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg-card-2); color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer;
+      transition: opacity 0.15s, transform 0.05s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: linear-gradient(135deg, var(--green), #059669); color: #03150e; border: none; }
+    .btn-amber { background: rgba(245, 158, 11, 0.16); color: var(--amber); border-color: rgba(245, 158, 11, 0.4); }
+    .btn-blue { background: rgba(56, 189, 248, 0.15); color: var(--blue); border-color: rgba(56, 189, 248, 0.35); }
+    .btn-danger { background: rgba(239, 68, 68, 0.15); color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn-block { width: 100%; }
+
+    .form-group { margin-bottom: 10px; }
+    .form-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    .input, .select, .textarea {
+      width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: #091510; color: var(--text); font-size: 14px; outline: none;
+    }
+    .input:focus, .select:focus, .textarea:focus { border-color: var(--green); }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+
+    /* Pills & Lists */
+    .pill {
+      display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 700;
+    }
+    .pill-green { background: rgba(16, 185, 129, 0.16); color: var(--green-bright); }
+    .pill-amber { background: rgba(245, 158, 11, 0.16); color: var(--amber); }
+    .pill-red { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+    .pill-blue { background: rgba(56, 189, 248, 0.16); color: var(--blue); }
+
+    .list-item {
+      background: var(--bg-card-2); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; margin-bottom: 8px;
+    }
+    .list-item-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+    .list-item-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78); z-index: 60;
+      display: flex; align-items: flex-end; justify-content: center; padding: 10px;
+    }
+    @media (min-width: 600px) { .modal-backdrop { align-items: center; } }
+    .modal {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px;
+      width: 100%; max-width: 500px; max-height: 90vh; overflow-y: auto; padding: 16px;
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+
+    /* Toast */
+    #toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: #064e3b; color: #ecfdf5; border: 1px solid var(--green);
+      padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 700;
+      z-index: 100; box-shadow: 0 10px 25px rgba(0,0,0,0.5); max-width: 92vw; text-align: center;
+    }
+
+    /* Voucher preview */
+    .voucher-thumb {
+      width: 100%; max-height: 220px; object-fit: contain; border-radius: 10px;
+      border: 1px solid var(--border); background: #050c09; margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">CR</div>
+      <div>
+        <div class="brand-title">Control Rutas <span id="topRoleBadge" class="badge-role">v10</span></div>
+        <div class="brand-sub"><span id="syncDot" class="sync-dot"></span><span id="topUserSub">Sincronización en vivo</span></div>
+      </div>
+    </div>
+    <div style="display:flex; align-items:center; gap:6px;">
+      <div class="bcv-pill" onclick="promptBcvRate()" title="Toca para actualizar tasa BCV">
+        BCV: <span id="bcvDisplay">Bs. 0.00</span>
+      </div>
+      <button id="btnForceSync" class="btn btn-sm" onclick="forceFullSync()" title="Sincronizar ahora">↻</button>
+      <button id="btnLogout" class="btn btn-sm btn-danger hidden" onclick="logout()">Salir</button>
+    </div>
+  </header>
+
+  <!-- LOGIN VIEW -->
+  <main id="loginView" class="container" style="max-width:440px; padding-top:24px;">
+    <div class="card">
+      <div style="text-align:center; margin-bottom:14px;">
+        <div class="brand-icon" style="width:48px; height:48px; margin:0 auto 8px; font-size:20px;">CR</div>
+        <h2 style="font-size:18px; font-weight:800;">Acceso al Sistema</h2>
+        <p style="font-size:12px; color:var(--muted);">Fitocosmética y Perfumes al 100% — Tiempo Real</p>
+      </div>
+
+      <div class="tabs">
+        <button id="tabLoginMaster" class="tab-btn active" onclick="switchLoginTab('master')">Administrador Máster</button>
+        <button id="tabLoginCobrador" class="tab-btn" onclick="switchLoginTab('cobrador')">Cobrador (PIN)</button>
+      </div>
+
+      <!-- Form Master -->
+      <form id="formLoginMaster" onsubmit="handleMasterLogin(event)">
+        <div class="form-group">
+          <label class="form-label">Correo Electrónico Máster</label>
+          <input id="masterEmail" type="email" class="input" placeholder="correo@ejemplo.com" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Contraseña</label>
+          <input id="masterPass" type="password" class="input" placeholder="••••••••" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Entrar como Máster</button>
+      </form>
+
+      <!-- Form Cobrador -->
+      <form id="formLoginCobrador" class="hidden" onsubmit="handleCobradorLogin(event)">
+        <div class="form-group">
+          <label class="form-label">Selecciona tu Usuario / Cobrador</label>
+          <select id="cobradorSelect" class="select" required>
+            <option value="">Cargando cobradores...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">PIN de Acceso (4 a 6 dígitos)</label>
+          <input id="cobradorPin" type="password" inputmode="numeric" class="input" placeholder="••••" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Entrar a Mi Ruta</button>
+      </form>
+    </div>
+  </main>
+
+  <!-- MASTER DASHBOARD -->
+  <main id="masterView" class="container hidden">
+    <div class="tabs">
+      <button class="tab-btn active" data-mtab="resumen" onclick="switchMasterTab('resumen')">📊 Resumen y Caja</button>
+      <button class="tab-btn" data-mtab="clientes" onclick="switchMasterTab('clientes')">👥 Clientes y Saldos</button>
+      <button class="tab-btn" data-mtab="inventario" onclick="switchMasterTab('inventario')">📦 Inventario y Unidades</button>
+      <button class="tab-btn" data-mtab="rendiciones" onclick="switchMasterTab('rendiciones')">🧾 Rendiciones / Vouchers</button>
+      <button class="tab-btn" data-mtab="cobradores" onclick="switchMasterTab('cobradores')">🛵 Cobradores y Rutas</button>
+    </div>
+
+    <!-- M-TAB: RESUMEN -->
+    <section id="mtab-resumen">
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Recaudado Hoy (Total)</div>
+          <div id="mKpiRecaudado" class="kpi-val">$0.00</div>
+          <div id="mKpiRecaudadoBs" class="kpi-sub">Bs. 0.00</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Cuentas por Cobrar (Calle)</div>
+          <div id="mKpiPorCobrar" class="kpi-val amber">$0.00</div>
+          <div id="mKpiPorCobrarBs" class="kpi-sub">Bs. 0.00</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Comisiones Ganadas Hoy</div>
+          <div id="mKpiComisiones" class="kpi-val blue">$0.00</div>
+          <div class="kpi-sub">A descontar o reintegrar</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Neto Empresa Hoy</div>
+          <div id="mKpiNeto" class="kpi-val">$0.00</div>
+          <div id="mKpiUnidadesCalle" class="kpi-sub">0 en calle</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Liquidación en Vivo por Cobrador (Hoy)</span>
+          <span class="pill pill-green">Espejo Exacto</span>
+        </div>
+        <div id="mLiquidacionCobradores"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Últimos Movimientos y Cobros (Hoy)</span>
+          <button class="btn btn-sm" onclick="forceFullSync()">↻ Actualizar</button>
+        </div>
+        <div id="mUltimosMovimientos"></div>
+      </div>
+    </section>
+
+    <!-- M-TAB: CLIENTES -->
+    <section id="mtab-clientes" class="hidden">
+      <div class="card">
+        <div class="card-title">
+          <span>Cartera Global de Clientes (Sin Duplicados)</span>
+          <button class="btn btn-sm btn-primary" onclick="openNuevoClienteModal('master')">+ Nuevo Cliente</button>
+        </div>
+        <div class="row-2" style="margin-bottom:10px;">
+          <input id="mSearchCliente" class="input" placeholder="Buscar cliente o teléfono..." oninput="renderMasterClientes()" />
+          <select id="mFilterRutaCliente" class="select" onchange="renderMasterClientes()">
+            <option value="">Todas las rutas</option>
+          </select>
+        </div>
+        <div id="mClientesList"></div>
+      </div>
+    </section>
+
+    <!-- M-TAB: INVENTARIO -->
+    <section id="mtab-inventario" class="hidden">
+      <div class="card">
+        <div class="card-title">
+          <span>Catálogo Almacén Central (Multimedida)</span>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-sm btn-blue" onclick="openAsignarMercanciaModal()">Asignar a Cobrador</button>
+            <button class="btn btn-sm btn-primary" onclick="openProductoModal()">+ Producto</button>
+          </div>
+        </div>
+        <p style="font-size:12px; color:var(--muted); margin-bottom:10px;">
+          Soporta unidades, gramos (g), kilogramos (kg), mililitros (ml), litros (L), onzas (oz) y metros (m).
+        </p>
+        <div id="mInventarioList"></div>
+      </div>
+    </section>
+
+    <!-- M-TAB: RENDICIONES -->
+    <section id="mtab-rendiciones" class="hidden">
+      <div class="card">
+        <div class="card-title">
+          <span>Rendiciones de Cuentas y Vouchers Enviados</span>
+          <span class="pill pill-amber" id="mPendientesRendicionBadge">0 pendientes</span>
+        </div>
+        <div id="mRendicionesList"></div>
+      </div>
+    </section>
+
+    <!-- M-TAB: COBRADORES -->
+    <section id="mtab-cobradores" class="hidden">
+      <div class="card">
+        <div class="card-title">
+          <span>Equipo de Cobradores y Rutas Asignadas</span>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-sm btn-blue" onclick="openNuevaRutaModal()">+ Ruta</button>
+            <button class="btn btn-sm btn-primary" onclick="openNuevoCobradorModal()">+ Cobrador</button>
+          </div>
+        </div>
+        <div id="mCobradoresList"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- COBRADOR DASHBOARD -->
+  <main id="cobradorView" class="container hidden">
+    <div class="tabs">
+      <button class="tab-btn active" data-ctab="clientes" onclick="switchCobradorTab('clientes')">👥 Mis Clientes y Ruta</button>
+      <button class="tab-btn" data-ctab="inventario" onclick="switchCobradorTab('inventario')">📦 Mi Inventario</button>
+      <button class="tab-btn" data-ctab="rendicion" onclick="switchCobradorTab('rendicion')">🧾 Rendición de Cuentas</button>
+    </div>
+
+    <!-- C-TAB: CLIENTES -->
+    <section id="ctab-clientes">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <div>
+          <h3 id="cRutaTitulo" style="font-size:16px; font-weight:800;">Ruta Asignada</h3>
+          <span style="font-size:11px; color:var(--muted);">Marcadores sincronizados en tiempo real</span>
+        </div>
+        <button class="btn btn-sm btn-primary" onclick="openNuevoClienteModal('cobrador')">+ Nuevo Cliente</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Mis Ventas Hoy</div>
+          <div id="cKpiVentas" class="kpi-val">$0.00</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Cobrado Hoy</div>
+          <div id="cKpiCobrado" class="kpi-val">$0.00</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label" id="cKpiComisionLabel">Mi Comisión (0%)</div>
+          <div id="cKpiComision" class="kpi-val blue">$0.00</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Neto a Entregar</div>
+          <div id="cKpiNeto" class="kpi-val amber">$0.00</div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <input id="cSearchCliente" class="input" placeholder="Buscar cliente por nombre o teléfono..." oninput="renderCobradorClientes()" />
+      </div>
+      <div id="cClientesList"></div>
+    </section>
+
+    <!-- C-TAB: INVENTARIO -->
+    <section id="ctab-inventario" class="hidden">
+      <div class="card">
+        <div class="card-title">
+          <span>Mercancía en Mi Poder</span>
+          <span class="pill pill-green" id="cTotalStockBadge">0 ítems</span>
+        </div>
+        <div id="cInventarioList"></div>
+      </div>
+    </section>
+
+    <!-- C-TAB: RENDICIÓN DE CUENTAS -->
+    <section id="ctab-rendicion" class="hidden">
+      <div class="card">
+        <div class="card-title">
+          <span>Liquidación y Rendición de Cuentas (Hoy)</span>
+          <span class="pill pill-blue" id="cRendComisionBadge">Comisión: 0%</span>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-label">Cobrado en Mi Mano / Cuenta</div>
+            <div id="rCobradoMano" class="kpi-val">$0.00</div>
+            <div class="kpi-sub">Dinero que tú recibiste</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Depositado Directo a Empresa</div>
+            <div id="rCobradoEmpresa" class="kpi-val blue">$0.00</div>
+            <div class="kpi-sub">Cliente pagó al Máster</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Tu Comisión Total Ganada</div>
+            <div id="rComisionTotal" class="kpi-val">$0.00</div>
+            <div class="kpi-sub">Sobre todo lo cobrado</div>
+          </div>
+          <div class="kpi" id="rBalanceBox">
+            <div class="kpi-label" id="rBalanceLabel">Neto a Transferir a Empresa</div>
+            <div id="rBalanceMonto" class="kpi-val amber">$0.00</div>
+            <div class="kpi-sub" id="rBalanceSub">Ya descontada tu comisión</div>
+          </div>
+        </div>
+
+        <form onsubmit="enviarRendicionCuentas(event)" style="border-top:1px solid var(--border); padding-top:12px;">
+          <div class="row-2">
+            <div class="form-group">
+              <label class="form-label">Monto Transferido / Entregado ($)</label>
+              <input id="rendMontoTransferido" type="number" step="0.01" min="0" class="input" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Referencia / Nro. Operación</label>
+              <input id="rendReferencia" type="text" class="input" placeholder="Ej. 00482910" required />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Comprobante de Pago (Foto del Voucher o Capture)</label>
+            <div class="row-2">
+              <label class="btn btn-blue" style="cursor:pointer;">
+                📷 Tomar Foto Voucher
+                <input id="inputCameraVoucher" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleVoucherFile(event)" />
+              </label>
+              <label class="btn" style="cursor:pointer;">
+                🖼️ Subir Capture / Galería
+                <input id="inputGalleryVoucher" type="file" accept="image/*" class="hidden" onchange="handleVoucherFile(event)" />
+              </label>
+            </div>
+            <img id="voucherPreviewImg" class="voucher-thumb hidden" alt="Vista previa del comprobante" />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Observaciones de Cierre</label>
+            <input id="rendNotas" type="text" class="input" placeholder="Ej. Pago móvil Banesco, incluye cobro de Lucy..." />
+          </div>
+
+          <button type="submit" id="btnEnviarRendicion" class="btn btn-primary btn-block">Enviar Rendición de Cuentas al Máster</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Historial de Mis Rendiciones</span></div>
+        <div id="cHistorialRendiciones"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL CONTAINER -->
+  <div id="modalBackdrop" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal()">
+    <div class="modal" id="modalContent"></div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="hidden"></div>
+
+<script>
+/**
+ * ============================================================================
+ * CONTROL RUTAS v10 — ARQUITECTURA DE SINCRONIZACIÓN TOTAL EN TIEMPO REAL
+ * ============================================================================
+ * 1. Fuente única de verdad en Supabase (cero cachés fantasmas de saldos).
+ * 2. Realtime WebSocket + Polling de respaldo para sincronizar Máster y Cobrador.
+ * 3. Unidades de medida múltiples: und, g, kg, ml, L, oz, m.
+ * 4. Rendición de cuentas con foto/capture de voucher, descuento automático de
+ *    comisión y cálculo de reintegro cuando el cliente deposita a la empresa.
+ */
+
+const SUPABASE_URL = 'https://zswxuzgkyzbyvznuzmbl.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inpzd3h1emdrelpieXZ6bnV6bWJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDE5MTQwOTQsImV4cCI6MjA1NzQ5MDA5NH0.x8i6bU7n5C2c5p_u_f8L_R9sL7o9d3p6b_h9w7a4k2E';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const UNIDADES_MEDIDA = [
+  { code: 'und', label: 'Unidades (und)' },
+  { code: 'g',   label: 'Gramos (g) — Esencias / Pesaje' },
+  { code: 'kg',  label: 'Kilogramos (kg)' },
+  { code: 'ml',  label: 'Mililitros (ml) — Perfumes / Líquidos' },
+  { code: 'L',   label: 'Litros (L)' },
+  { code: 'oz',  label: 'Onzas (oz)' },
+  { code: 'm',   label: 'Metros (m)' }
+];
+
+const state = {
+  role: null, // 'master' | 'cobrador'
+  masterUser: null,
+  cobrador: null,
+  bcvRate: parseFloat(localStorage.getItem('cr_bcv_rate') || '934.30') || 934.30,
+  rutas: [],
+  usuarios: [],
+  clientes: [],
+  inventarioBase: [],
+  inventarioAsignado: [],
+  pagos: [],
+  visitas: [],
+  movimientos: [],
+  rendiciones: [],
+  voucherBase64: null,
+  realtimeChannel: null,
+  syncTimer: null
+};
+
+// -------------------- UTILIDADES --------------------
+function showToast(msg, isError = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.background = isError ? '#7f1d1d' : '#064e3b';
+  el.style.borderColor = isError ? '#ef4444' : '#10b981';
+  el.classList.remove('hidden');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3400);
+}
+
+function setSyncStatus(syncing) {
+  const dot = document.getElementById('syncDot');
+  if (syncing) dot.classList.add('syncing');
+  else dot.classList.remove('syncing');
+}
+
+function fmtUsd(val) {
+  const n = Number(val) || 0;
+  return '$' + n.toFixed(2);
+}
+
+function fmtBs(val) {
+  const n = (Number(val) || 0) * state.bcvRate;
+  return 'Bs. ' + n.toFixed(2);
+}
+
+function fmtQty(qty, unit) {
+  const n = Number(qty) || 0;
+  const u = unit || 'und';
+  return (Number.isInteger(n) ? n : n.toFixed(2)) + ' ' + u;
+}
+
+function isToday(dateStr) {
+  if (!dateStr) return false;
+  const d = new Date(dateStr);
+  const now = new Date();
+  return d.getFullYear() === now.getFullYear() &&
+         d.getMonth() === now.getMonth() &&
+         d.getDate() === now.getDate();
+}
+
+function normalizeStr(s) {
+  return String(s || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+
+function updateBcvUI() {
+  document.getElementById('bcvDisplay').textContent = 'Bs. ' + state.bcvRate.toFixed(2);
+}
+
+function promptBcvRate() {
+  const val = prompt('Ingresa la tasa BCV actual (Bs. por 1 USD):', state.bcvRate);
+  if (val !== null) {
+    const parsed = parseFloat(val.replace(',', '.'));
+    if (!isNaN(parsed) && parsed > 0) {
+      state.bcvRate = parsed;
+      localStorage.setItem('cr_bcv_rate', String(parsed));
+      updateBcvUI();
+      renderAll();
+      showToast('Tasa BCV actualizada a Bs. ' + parsed.toFixed(2));
+    }
+  }
+}
+
+// -------------------- LECTURA ÚNICA DE SALDO Y METADATOS --------------------
+function getClienteSaldo(c) {
+  if (!c) return 0;
+  // Prioridad 1: Etiqueta explícita sincronizada [SALDO:XX.XX] en notas (si existe y es más reciente)
+  const notas = String(c.notas || '');
+  const match = notas.match(/\[SALDO:([0-9]+(?:\.[0-9]+)?)\]/i);
+  if (match && c.saldo_pendiente !== undefined && c.saldo_pendiente !== null) {
+    // Si ambas existen, usamos saldo_pendiente directamente como fuente numérica principal
+    // y siempre actualizamos AMBAS al guardar para que nunca diverjan.
+    return Math.max(0, Number(c.saldo_pendiente) || 0);
+  }
+  if (c.saldo_pendiente !== undefined && c.saldo_pendiente !== null) {
+    return Math.max(0, Number(c.saldo_pendiente) || 0);
+  }
+  if (match) return Math.max(0, parseFloat(match[1]) || 0);
+  return 0;
+}
+
+function getProductoUnidad(p) {
+  if (!p) return 'und';
+  if (p.unidad_medida) return p.unidad_medida;
+  const desc = String(p.descripcion || p.categoria || '');
+  const m = desc.match(/\[UM:([a-zA-Z]+)\]/);
+  return m ? m[1] : 'und';
+}
+
+// -------------------- MUTACIONES SEGURAS CON AUTO-ADAPTACIÓN --------------------
+async function safeInsert(table, payload) {
+  let clean = { ...payload };
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { data, error } = await sb.from(table).insert(clean).select();
+    if (!error) return { data, error: null };
+    const msg = error.message || '';
+    // Si una columna opcional no existe en el esquema, la omitimos y reintentamos
+    const colMatch = msg.match(/Could not find the '([^']+)' column/i) || msg.match(/column "([^"]+)" of relation/i);
+    if (colMatch && colMatch[1] in clean) {
+      delete clean[colMatch[1]];
+      continue;
+    }
+    // Si hay conflicto de tipo UUID vs BIGINT en usuario_id
+    if (msg.includes('invalid input syntax for type bigint') && 'usuario_id' in clean) {
+      clean.usuario_id = null;
+      continue;
+    }
+    return { data: null, error };
+  }
+  return { data: null, error: { message: 'No se pudo insertar en ' + table } };
+}
+
+async function safeUpdate(table, id, payload) {
+  let clean = { ...payload };
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { data, error } = await sb.from(table).update(clean).eq('id', id).select();
+    if (!error) return { data, error: null };
+    const msg = error.message || '';
+    const colMatch = msg.match(/Could not find the '([^']+)' column/i) || msg.match(/column "([^"]+)" of relation/i);
+    if (colMatch && colMatch[1] in clean) {
+      delete clean[colMatch[1]];
+      continue;
+    }
+    return { data: null, error };
+  }
+  return { data: null, error: { message: 'No se pudo actualizar ' + table } };
+}
+
+// -------------------- CARGA DE DATOS EN VIVO DESDE SUPABASE --------------------
+async function loadAllData(silent = true) {
+  setSyncStatus(true);
+  try {
+    const [
+      resRutas,
+      resUsuarios,
+      resUsuariosRuta,
+      resClientes,
+      resInvBase,
+      resInvAsig,
+      resPagos,
+      resVisitas,
+      resMovs
+    ] = await Promise.all([
+      sb.from('rutas').select('*').order('id', { ascending: true }),
+      sb.from('Usuarios').select('*').order('id', { ascending: true }),
+      sb.from('usuarios_ruta').select('*'),
+      sb.from('clientes').select('*').order('nombre', { ascending: true }),
+      sb.from('inventario').select('*').order('nombre', { ascending: true }),
+      sb.from('inventario_asignado').select('*'),
+      sb.from('pagos').select('*').order('created_at', { ascending: false }).limit(300),
+      sb.from('visitas_pedidos').select('*').order('created_at', { ascending: false }).limit(300),
+      sb.from('movimientos_inventario').select('*').order('created_at', { ascending: false }).limit(400)
+    ]);
+
+    state.rutas = resRutas.data || [];
+    state.clientes = resClientes.data || [];
+    state.inventarioBase = resInvBase.data || [];
+    state.inventarioAsignado = resInvAsig.data || [];
+    state.pagos = resPagos.data || [];
+    state.visitas = resVisitas.data || [];
+    state.movimientos = resMovs.data || [];
+
+    // Unificar catálogo de cobradores combinando Usuarios + usuarios_ruta
+    const uList = resUsuarios.data || [];
+    const urList = resUsuariosRuta.data || [];
+    const mergedUsers = [];
+
+    uList.forEach(u => {
+      const ur = urList.find(x =>
+        (x.usuario_id && String(x.usuario_id) === String(u.id)) ||
+        normalizeStr(x.nombre) === normalizeStr(u.nombre)
+      );
+      mergedUsers.push({
+        id: u.id,
+        urId: ur ? ur.id : null,
+        nombre: u.nombre || ur?.nombre || 'Cobrador',
+        pin: String(u.pin || ur?.pin || '1234'),
+        rol: u.rol || 'cobrador',
+        ruta_id: u.ruta_id || ur?.ruta_id || null,
+        comision_pct: Number(u.comision_pct ?? ur?.comision_pct ?? 10)
+      });
+    });
+
+    urList.forEach(ur => {
+      const exists = mergedUsers.some(m =>
+        (m.urId && String(m.urId) === String(ur.id)) ||
+        normalizeStr(m.nombre) === normalizeStr(ur.nombre)
+      );
+      if (!exists) {
+        mergedUsers.push({
+          id: ur.usuario_id || ur.id,
+          urId: ur.id,
+          nombre: ur.nombre || 'Cobrador',
+          pin: String(ur.pin || '1234'),
+          rol: 'cobrador',
+          ruta_id: ur.ruta_id || null,
+          comision_pct: Number(ur.comision_pct ?? 10)
+        });
+      }
+    });
+
+    state.usuarios = mergedUsers;
+
+    // Extraer rendiciones de cuentas guardadas en movimientos_inventario (tipo RENDICION|...)
+    state.rendiciones = state.movimientos
+      .filter(m => String(m.tipo_movimiento || '').startsWith('RENDICION|'))
+      .map(m => {
+        try {
+          const jsonStr = String(m.tipo_movimiento).slice('RENDICION|'.length);
+          const parsed = JSON.parse(jsonStr);
+          return { dbId: m.id, created_at: m.created_at, ...parsed };
+        } catch (e) {
+          return null;
+        }
+      })
+      .filter(Boolean);
+
+    populateCobradorSelect();
+    if (state.cobrador) {
+      const freshCob = state.usuarios.find(u =>
+        String(u.id) === String(state.cobrador.id) || normalizeStr(u.nombre) === normalizeStr(state.cobrador.nombre)
+      );
+      if (freshCob) state.cobrador = freshCob;
+    }
+
+    renderAll();
+    if (!silent) showToast('Datos sincronizados al 100%');
+  } catch (err) {
+    console.error('Error sincronizando:', err);
+    if (!silent) showToast('Error de red al sincronizar', true);
+  } finally {
+    setSyncStatus(false);
+  }
+}
+
+async function forceFullSync() {
+  await loadAllData(false);
+}
+
+// -------------------- REALTIME WEBSOCKET --------------------
+function initRealtimeSync() {
+  if (state.realtimeChannel) {
+    sb.removeChannel(state.realtimeChannel);
+  }
+  state.realtimeChannel = sb.channel('control-rutas-live-v10')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'clientes' }, () => loadAllData(true))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'pagos' }, () => loadAllData(true))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'visitas_pedidos' }, () => loadAllData(true))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'inventario' }, () => loadAllData(true))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'inventario_asignado' }, () => loadAllData(true))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'movimientos_inventario' }, () => loadAllData(true))
+    .subscribe();
+
+  clearInterval(state.syncTimer);
+  state.syncTimer = setInterval(() => {
+    if (state.role) loadAllData(true);
+  }, 15000);
+}
+
+// -------------------- MOTOR DE CÁLCULO FINANCIERO UNIFICADO --------------------
+function getCobradorDailyStats(cob) {
+  const cobNameNorm = normalizeStr(cob.nombre);
+  const cobIds = new Set([String(cob.id), String(cob.urId)].filter(v => v && v !== 'null' && v !== 'undefined'));
+  const comPct = Number(cob.comision_pct || 0);
+
+  let ventasHoy = 0;
+  let cobradoManoHoy = 0;
+  let cobradoDirectoEmpresaHoy = 0;
+  let opsCount = 0;
+
+  // 1. Revisar pagos registrados hoy
+  const pagosHoy = state.pagos.filter(p => isToday(p.created_at));
+  pagosHoy.forEach(p => {
+    const nota = String(p.notas || p.metodo_pago || '');
+    const matchById = p.usuario_id && cobIds.has(String(p.usuario_id));
+    const matchByName = nota.toLowerCase().includes(cobNameNorm);
+    if (matchById || matchByName) {
+      const monto = Number(p.monto || 0);
+      opsCount++;
+      if (nota.includes('[DIRECTO_EMPRESA]')) {
+        cobradoDirectoEmpresaHoy += monto;
+      } else {
+        cobradoManoHoy += monto;
+      }
+    }
+  });
+
+  // 2. Revisar ventas/pedidos registrados hoy en visitas_pedidos
+  const visitasHoy = state.visitas.filter(v => isToday(v.created_at));
+  visitasHoy.forEach(v => {
+    const nota = String(v.notas || v.resultado || '');
+    const matchById = v.usuario_id && cobIds.has(String(v.usuario_id));
+    const matchByName = nota.toLowerCase().includes(cobNameNorm);
+    if (matchById || matchByName) {
+      const totalVenta = Number(v.monto_total || v.total || 0);
+      if (totalVenta > 0) ventasHoy += totalVenta;
+    }
+  });
+
+  // 3. Respaldo desde movimientos_inventario (OP_LOG|...) por si alguna tabla tuvo restricción
+  const movLogsHoy = state.movimientos.filter(m =>
+    isToday(m.created_at) && String(m.tipo_movimiento || '').startsWith('OP_LOG|')
+  );
+  movLogsHoy.forEach(m => {
+    try {
+      const log = JSON.parse(String(m.tipo_movimiento).slice('OP_LOG|'.length));
+      if (normalizeStr(log.cobrador) === cobNameNorm) {
+        // Evitar doble conteo si ya vino en pagos/visitas
+        if (pagosHoy.length === 0 && log.cobrado > 0) {
+          if (log.destino === 'empresa') cobradoDirectoEmpresaHoy += Number(log.cobrado);
+          else cobradoManoHoy += Number(log.cobrado);
+          opsCount++;
+        }
+        if (visitasHoy.length === 0 && log.venta > 0) {
+          ventasHoy += Number(log.venta);
+        }
+      }
+    } catch (e) {}
+  });
+
+  const cobradoTotalHoy = cobradoManoHoy + cobradoDirectoEmpresaHoy;
+  const baseComision = cobradoTotalHoy > 0 ? cobradoTotalHoy : ventasHoy;
+  const comisionGanada = +(baseComision * (comPct / 100)).toFixed(2);
+
+  // Balance neto:
+  // Si el cobrador cobró en mano $100 y su comisión total es $10 -> debe transferir $90 a la empresa.
+  // Si el cliente depositó $100 directo a la empresa y el cobrador cobró $0 en mano -> la empresa le debe reintegrar $10 al cobrador.
+  const neto = +(cobradoManoHoy - comisionGanada).toFixed(2);
+
+  return {
+    ventasHoy,
+    cobradoManoHoy,
+    cobradoDirectoEmpresaHoy,
+    cobradoTotalHoy,
+    comPct,
+    comisionGanada,
+    netoEntrega: neto > 0 ? neto : 0,
+    reintegroEmpresaACobrador: neto < 0 ? Math.abs(neto) : 0,
+    opsCount
+  };
+}
+
+// -------------------- AUTENTICACIÓN --------------------
+function switchLoginTab(tab) {
+  document.getElementById('tabLoginMaster').classList.toggle('active', tab === 'master');
+  document.getElementById('tabLoginCobrador').classList.toggle('active', tab === 'cobrador');
+  document.getElementById('formLoginMaster').classList.toggle('hidden', tab !== 'master');
+  document.getElementById('formLoginCobrador').classList.toggle('hidden', tab !== 'cobrador');
+}
+
+function populateCobradorSelect() {
+  const sel = document.getElementById('cobradorSelect');
+  if (!sel) return;
+  const cobradores = state.usuarios.filter(u => normalizeStr(u.rol) !== 'master' && normalizeStr(u.rol) !== 'admin');
+  if (cobradores.length === 0) {
+    sel.innerHTML = '<option value="">No hay cobradores configurados</option>';
+    return;
+  }
+  sel.innerHTML = cobradores.map(c => {
+    const r = state.rutas.find(rt => String(rt.id) === String(c.ruta_id));
+    return `<option value="${c.id}">${c.nombre} (${r ? r.nombre : 'Sin ruta'})</option>`;
+  }).join('');
+}
+
+async function handleMasterLogin(e) {
+  e.preventDefault();
+  const email = document.getElementById('masterEmail').value.trim();
+  const password = document.getElementById('masterPass').value;
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) {
+    showToast('Credenciales incorrectas: ' + error.message, true);
+    return;
+  }
+  state.role = 'master';
+  state.masterUser = data.user;
+  enterApp();
+}
+
+function handleCobradorLogin(e) {
+  e.preventDefault();
+  const id = document.getElementById('cobradorSelect').value;
+  const pin = document.getElementById('cobradorPin').value.trim();
+  const cob = state.usuarios.find(u => String(u.id) === String(id));
+  if (!cob) return showToast('Selecciona un cobrador válido', true);
+  if (String(cob.pin) !== pin) return showToast('PIN incorrecto', true);
+
+  state.role = 'cobrador';
+  state.cobrador = cob;
+  enterApp();
+}
+
+function enterApp() {
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('btnLogout').classList.remove('hidden');
+
+  if (state.role === 'master') {
+    document.getElementById('masterView').classList.remove('hidden');
+    document.getElementById('cobradorView').classList.add('hidden');
+    document.getElementById('topRoleBadge').textContent = 'MÁSTER';
+    document.getElementById('topUserSub').textContent = state.masterUser?.email || 'Administración Central';
+  } else {
+    document.getElementById('cobradorView').classList.remove('hidden');
+    document.getElementById('masterView').classList.add('hidden');
+    document.getElementById('topRoleBadge').textContent = 'COBRADOR';
+    document.getElementById('topUserSub').textContent = state.cobrador.nombre;
+  }
+  loadAllData(true);
+}
+
+async function logout() {
+  if (state.role === 'master') await sb.auth.signOut();
+  state.role = null;
+  state.masterUser = null;
+  state.cobrador = null;
+  document.getElementById('masterView').classList.add('hidden');
+  document.getElementById('cobradorView').classList.add('hidden');
+  document.getElementById('loginView').classList.remove('hidden');
+  document.getElementById('btnLogout').classList.add('hidden');
+  document.getElementById('topRoleBadge').textContent = 'v10';
+  document.getElementById('topUserSub').textContent = 'Sincronización en vivo';
+}
+
+// -------------------- NAVEGACIÓN PESTAÑAS --------------------
+function switchMasterTab(tab) {
+  document.querySelectorAll('#masterView .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.mtab === tab));
+  ['resumen', 'clientes', 'inventario', 'rendiciones', 'cobradores'].forEach(t => {
+    document.getElementById('mtab-' + t).classList.toggle('hidden', t !== tab);
+  });
+  renderAll();
+}
+
+function switchCobradorTab(tab) {
+  document.querySelectorAll('#cobradorView .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.ctab === tab));
+  ['clientes', 'inventario', 'rendicion'].forEach(t => {
+    document.getElementById('ctab-' + t).classList.toggle('hidden', t !== tab);
+  });
+  renderAll();
+}
+
+// -------------------- RENDERIZADO GLOBAL --------------------
+function renderAll() {
+  updateBcvUI();
+  if (state.role === 'master') {
+    renderMasterResumen();
+    renderMasterClientes();
+    renderMasterInventario();
+    renderMasterRendiciones();
+    renderMasterCobradores();
+  } else if (state.role === 'cobrador') {
+    renderCobradorDashboard();
+  }
+}
+
+function renderMasterResumen() {
+  const cobradores = state.usuarios.filter(u => normalizeStr(u.rol) !== 'master');
+  let totalRecaudado = 0;
+  let totalComisiones = 0;
+  let totalNeto = 0;
+
+  const htmlLiq = cobradores.map(cob => {
+    const st = getCobradorDailyStats(cob);
+    totalRecaudado += st.cobradoTotalHoy;
+    totalComisiones += st.comisionGanada;
+    totalNeto += (st.cobradoTotalHoy - st.comisionGanada);
+    const ruta = state.rutas.find(r => String(r.id) === String(cob.ruta_id));
+
+    // Mercancía en poder del cobrador
+    const asigList = state.inventarioAsignado.filter(a =>
+      String(a.usuario_id) === String(cob.id) || String(a.usuario_id) === String(cob.urId)
+    );
+    const totalUnids = asigList.reduce((acc, x) => acc + (Number(x.cantidad) || 0), 0);
+
+    return `
+      <div class="list-item">
+        <div class="list-item-head">
+          <div>
+            <strong>${cob.nombre}</strong>
+            <span class="pill pill-blue">${ruta ? ruta.nombre : 'Sin ruta'}</span>
+          </div>
+          <span class="pill pill-green">Comisión: ${st.comPct}%</span>
+        </div>
+        <div class="row-2" style="font-size:12px; margin-top:6px;">
+          <div>Vendido Hoy: <strong>${fmtUsd(st.ventasHoy)}</strong></div>
+          <div>Cobrado Total: <strong style="color:var(--green-bright);">${fmtUsd(st.cobradoTotalHoy)}</strong></div>
+          <div>En mano: <strong>${fmtUsd(st.cobradoManoHoy)}</strong> | Directo: <strong>${fmtUsd(st.cobradoDirectoEmpresaHoy)}</strong></div>
+          <div>Su Comisión: <strong style="color:var(--blue);">${fmtUsd(st.comisionGanada)}</strong></div>
+        </div>
+        <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border); display:flex; justify-content:space-between; font-size:12px;">
+          <span>Mercancía en poder: <strong>${totalUnids} ítems</strong></span>
+          <span>${st.reintegroEmpresaACobrador > 0
+            ? `<strong style="color:var(--blue);">Reintegrar al cobrador: ${fmtUsd(st.reintegroEmpresaACobrador)}</strong>`
+            : `<strong style="color:var(--amber);">Debe entregar: ${fmtUsd(st.netoEntrega)}</strong>`
+          }</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('mLiquidacionCobradores').innerHTML = htmlLiq || '<p style="color:var(--muted); font-size:13px;">No hay cobradores registrados.</p>';
+
+  // Cuentas por cobrar globales
+  const totalPorCobrar = state.clientes.reduce((acc, c) => acc + getClienteSaldo(c), 0);
+  document.getElementById('mKpiRecaudado').textContent = fmtUsd(totalRecaudado);
+  document.getElementById('mKpiRecaudadoBs').textContent = fmtBs(totalRecaudado);
+  document.getElementById('mKpiPorCobrar').textContent = fmtUsd(totalPorCobrar);
+  document.getElementById('mKpiPorCobrarBs').textContent = fmtBs(totalPorCobrar);
+  document.getElementById('mKpiComisiones').textContent = fmtUsd(totalComisiones);
+  document.getElementById('mKpiNeto').textContent = fmtUsd(totalNeto);
+
+  const clientesConDeuda = state.clientes.filter(c => getClienteSaldo(c) > 0).length;
+  document.getElementById('mKpiUnidadesCalle').textContent = `${clientesConDeuda} clientes con saldo`;
+
+  // Últimos movimientos de hoy
+  const pagosHoy = state.pagos.filter(p => isToday(p.created_at));
+  document.getElementById('mUltimosMovimientos').innerHTML = pagosHoy.length
+    ? pagosHoy.map(p => {
+        const cli = state.clientes.find(c => String(c.id) === String(p.cliente_id));
+        return `
+          <div class="list-item" style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <strong>${cli ? cli.nombre : 'Cliente'}</strong>
+              <div style="font-size:11px; color:var(--muted);">${p.metodo_pago || 'Abono'} • ${p.notas || ''}</div>
+            </div>
+            <span class="pill pill-green">+${fmtUsd(p.monto)}</span>
+          </div>
+        `;
+      }).join('')
+    : '<p style="color:var(--muted); font-size:13px;">Aún no hay cobros registrados hoy.</p>';
+}
+
+function renderMasterClientes() {
+  const q = normalizeStr(document.getElementById('mSearchCliente').value);
+  const fRuta = document.getElementById('mFilterRutaCliente').value;
+
+  const selRuta = document.getElementById('mFilterRutaCliente');
+  if (selRuta.options.length <= 1 && state.rutas.length > 0) {
+    selRuta.innerHTML = '<option value="">Todas las rutas</option>' +
+      state.rutas.map(r => `<option value="${r.id}">${r.nombre}</option>`).join('');
+    selRuta.value = fRuta;
+  }
+
+  const list = state.clientes.filter(c => {
+    const matchText = !q || normalizeStr(c.nombre).includes(q) || normalizeStr(c.telefono).includes(q);
+    const matchRuta = !fRuta || String(c.ruta_id) === String(fRuta);
+    return matchText && matchRuta;
+  });
+
+  document.getElementById('mClientesList').innerHTML = list.map(c => {
+    const saldo = getClienteSaldo(c);
+    const ruta = state.rutas.find(r => String(r.id) === String(c.ruta_id));
+    return `
+      <div class="list-item">
+        <div class="list-item-head">
+          <div>
+            <strong>${c.nombre}</strong>
+            <div style="font-size:11px; color:var(--muted);">📞 ${c.telefono || 'Sin teléfono'} • 🗺️ ${ruta ? ruta.nombre : 'Sin ruta'}</div>
+          </div>
+          <span class="pill ${saldo > 0 ? 'pill-amber' : 'pill-green'}">
+            ${saldo > 0 ? 'Debe: ' + fmtUsd(saldo) : 'Al día ($0.00)'}
+          </span>
+        </div>
+        <div class="list-item-actions">
+          <button class="btn btn-sm btn-primary" onclick="openOperacionModal(${c.id})">🛒 Despachar / Cobrar</button>
+          <button class="btn btn-sm" onclick="openEditarClienteModal(${c.id})">✏️ Editar / Ajustar Saldo</button>
+          <button class="btn btn-sm btn-danger" onclick="eliminarCliente(${c.id})">🗑️ Eliminar</button>
+        </div>
+      </div>
+    `;
+  }).join('') || '<p style="color:var(--muted); font-size:13px;">No se encontraron clientes.</p>';
+}
+
+function renderMasterInventario() {
+  document.getElementById('mInventarioList').innerHTML = state.inventarioBase.map(p => {
+    const um = getProductoUnidad(p);
+    return `
+      <div class="list-item">
+        <div class="list-item-head">
+          <div>
+            <strong>${p.nombre}</strong>
+            <div style="font-size:11px; color:var(--muted);">Precio: ${fmtUsd(p.precio_venta || p.precio)} / ${um} • Medida: <strong>${um}</strong></div>
+          </div>
+          <span class="pill pill-green">Stock: ${fmtQty(p.stock_actual ?? p.cantidad ?? 0, um)}</span>
+        </div>
+        <div class="list-item-actions">
+          <button class="btn btn-sm" onclick="openProductoModal(${p.id})">✏️ Editar Producto / Unidad</button>
+        </div>
+      </div>
+    `;
+  }).join('') || '<p style="color:var(--muted); font-size:13px;">No hay productos en el inventario.</p>';
+}
+
+function renderMasterRendiciones() {
+  const pendientes = state.rendiciones.filter(r => r.estado !== 'aprobado').length;
+  document.getElementById('mPendientesRendicionBadge').textContent = `${pendientes} pendientes`;
+
+  document.getElementById('mRendicionesList').innerHTML = state.rendiciones.map(r => `
+    <div class="list-item">
+      <div class="list-item-head">
+        <div>
+          <strong>${r.cobradorNombre}</strong>
+          <div style="font-size:11px; color:var(--muted);">Ref: ${r.referencia || 'N/A'} • ${new Date(r.created_at).toLocaleString()}</div>
+        </div>
+        <span class="pill ${r.estado === 'aprobado' ? 'pill-green' : 'pill-amber'}">
+          ${r.estado === 'aprobado' ? '✅ Aprobado' : '⏳ Por revisar'}
+        </span>
+      </div>
+      <div style="font-size:12px; margin:6px 0;">
+        <div>Transferido: <strong>${fmtUsd(r.montoTransferido)}</strong> | Comisión cobrador: <strong>${fmtUsd(r.comision)}</strong></div>
+        <div>Notas: ${r.notas || 'Sin observaciones'}</div>
+      </div>
+      ${r.voucherImg ? `<img src="${r.voucherImg}" class="voucher-thumb" alt="Voucher" />` : '<div style="font-size:11px; color:var(--muted);">Sin imagen adjunta</div>'}
+      ${r.estado !== 'aprobado' ? `
+        <div class="list-item-actions">
+          <button class="btn btn-sm btn-primary" onclick="aprobarRendicion(${r.dbId})">✅ Aprobar y Validar Cierre</button>
+        </div>
+      ` : ''}
+    </div>
+  `).join('') || '<p style="color:var(--muted); font-size:13px;">Aún no hay rendiciones de cuentas enviadas.</p>';
+}
+
+function renderMasterCobradores() {
+  const cobradores = state.usuarios.filter(u => normalizeStr(u.rol) !== 'master');
+  document.getElementById('mCobradoresList').innerHTML = cobradores.map(c => {
+    const ruta = state.rutas.find(r => String(r.id) === String(c.ruta_id));
+    return `
+      <div class="list-item">
+        <div class="list-item-head">
+          <div>
+            <strong>${c.nombre}</strong>
+            <div style="font-size:11px; color:var(--muted);">Ruta: ${ruta ? ruta.nombre : 'Sin asignar'} • PIN: ${c.pin} • Comisión: ${c.comision_pct}%</div>
+          </div>
+          <button class="btn btn-sm" onclick="openEditarCobradorModal(${c.id})">✏️ Configurar</button>
+        </div>
+      </div>
+    `;
+  }).join('') || '<p style="color:var(--muted); font-size:13px;">No hay cobradores creados.</p>';
+}
+
+// -------------------- DASHBOARD COBRADOR --------------------
+function renderCobradorDashboard() {
+  const cob = state.cobrador;
+  if (!cob) return;
+  const ruta = state.rutas.find(r => String(r.id) === String(cob.ruta_id));
+  document.getElementById('cRutaTitulo').textContent = 'Ruta: ' + (ruta ? ruta.nombre : 'Todas las rutas');
+
+  const stats = getCobradorDailyStats(cob);
+  document.getElementById('cKpiVentas').textContent = fmtUsd(stats.ventasHoy);
+  document.getElementById('cKpiCobrado').textContent = fmtUsd(stats.cobradoTotalHoy);
+  document.getElementById('cKpiComisionLabel').textContent = `Mi Comisión (${stats.comPct}%)`;
+  document.getElementById('cKpiComision').textContent = fmtUsd(stats.comisionGanada);
+  document.getElementById('cKpiNeto').textContent = fmtUsd(stats.netoEntrega);
+
+  renderCobradorClientes();
+
+  // Mi Inventario
+  const misAsig = state.inventarioAsignado.filter(a =>
+    (String(a.usuario_id) === String(cob.id) || String(a.usuario_id) === String(cob.urId)) && Number(a.cantidad) > 0
+  );
+  document.getElementById('cTotalStockBadge').textContent = misAsig.length + ' productos';
+  document.getElementById('cInventarioList').innerHTML = misAsig.map(a => {
+    const prod = state.inventarioBase.find(p => String(p.id) === String(a.producto_id));
+    const um = getProductoUnidad(prod);
+    return `
+      <div class="list-item" style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong>${prod ? prod.nombre : 'Producto #' + a.producto_id}</strong>
+          <div style="font-size:11px; color:var(--muted);">Precio ref: ${fmtUsd(prod?.precio_venta || 0)} / ${um}</div>
+        </div>
+        <span class="pill pill-green">${fmtQty(a.cantidad, um)}</span>
+      </div>
+    `;
+  }).join('') || '<p style="color:var(--muted); font-size:13px;">No tienes mercancía asignada actualmente.</p>';
+
+  // Pestaña Rendición de Cuentas
+  document.getElementById('cRendComisionBadge').textContent = `Comisión: ${stats.comPct}%`;
+  document.getElementById('rCobradoMano').textContent = fmtUsd(stats.cobradoManoHoy);
+  document.getElementById('rCobradoEmpresa').textContent = fmtUsd(stats.cobradoDirectoEmpresaHoy);
+  document.getElementById('rComisionTotal').textContent = fmtUsd(stats.comisionGanada);
+
+  if (stats.reintegroEmpresaACobrador > 0) {
+    document.getElementById('rBalanceLabel').textContent = 'Reintegro que te debe la Empresa';
+    document.getElementById('rBalanceMonto').textContent = fmtUsd(stats.reintegroEmpresaACobrador);
+    document.getElementById('rBalanceMonto').className = 'kpi-val blue';
+    document.getElementById('rBalanceSub').textContent = 'Clientes depositaron directo al Máster';
+  } else {
+    document.getElementById('rBalanceLabel').textContent = 'Neto a Transferir a Empresa';
+    document.getElementById('rBalanceMonto').textContent = fmtUsd(stats.netoEntrega);
+    document.getElementById('rBalanceMonto').className = 'kpi-val amber';
+    document.getElementById('rBalanceSub').textContent = 'Ya descontada tu comisión';
+    const inpMonto = document.getElementById('rendMontoTransferido');
+    if (inpMonto && !inpMonto.value) inpMonto.value = stats.netoEntrega.toFixed(2);
+  }
+
+  const misRend = state.rendiciones.filter(r => normalizeStr(r.cobradorNombre) === normalizeStr(cob.nombre));
+  document.getElementById('cHistorialRendiciones').innerHTML = misRend.map(r => `
+    <div class="list-item">
+      <div class="list-item-head">
+        <strong>Enviado: ${fmtUsd(r.montoTransferido)} (Ref: ${r.referencia})</strong>
+        <span class="pill ${r.estado === 'aprobado' ? 'pill-green' : 'pill-amber'}">${r.estado === 'aprobado' ? 'Aprobado' : 'En revisión'}</span>
+      </div>
+      <div style="font-size:11px; color:var(--muted);">${new Date(r.created_at).toLocaleString()} • Comisión descontada: ${fmtUsd(r.comision)}</div>
+    </div>
+  `).join('') || '<p style="color:var(--muted); font-size:13px;">Sin rendiciones registradas aún.</p>';
+}
+
+function renderCobradorClientes() {
+  const cob = state.cobrador;
+  const q = normalizeStr(document.getElementById('cSearchCliente').value);
+  // Mostrar clientes de su ruta + cualquier cliente que busque por nombre para evitar bloqueos cruzados
+  const list = state.clientes.filter(c => {
+    const matchQ = !q || normalizeStr(c.nombre).includes(q) || normalizeStr(c.telefono).includes(q);
+    if (q) return matchQ;
+    return !cob.ruta_id || String(c.ruta_id) === String(cob.ruta_id);
+  });
+
+  document.getElementById('cClientesList').innerHTML = list.map(c => {
+    const saldo = getClienteSaldo(c);
+    const ruta = state.rutas.find(r => String(r.id) === String(c.ruta_id));
+    return `
+      <div class="list-item">
+        <div class="list-item-head">
+          <div>
+            <strong>${c.nombre}</strong>
+            <div style="font-size:11px; color:var(--muted);">👤 ${cob.nombre} • 📞 ${c.telefono || 'N/A'}</div>
+          </div>
+          <div style="text-align:right;">
+            <span class="pill ${saldo > 0 ? 'pill-amber' : 'pill-green'}">Debe: ${fmtUsd(saldo)}</span>
+            <div style="font-size:10px; color:var(--blue); margin-top:3px;">${ruta ? ruta.nombre : ''}</div>
+          </div>
+        </div>
+        <div class="list-item-actions">
+          <button class="btn btn-sm btn-primary" onclick="openOperacionModal(${c.id})">🛒 Despachar / Cobrar</button>
+          <button class="btn btn-sm" onclick="openEditarClienteModal(${c.id})">✏️ Editar</button>
+        </div>
+      </div>
+    `;
+  }).join('') || '<p style="color:var(--muted); font-size:13px;">No hay clientes en esta ruta. Usa "+ Nuevo Cliente" o el buscador.</p>';
+}
+
+// -------------------- MODALES Y OPERACIONES --------------------
+function openModal(html) {
+  document.getElementById('modalContent').innerHTML = html;
+  document.getElementById('modalBackdrop').classList.remove('hidden');
+}
+
+function closeModal() {
+  document.getElementById('modalBackdrop').classList.add('hidden');
+}
+
+// 1. Modal Despachar / Cobrar (Sincroniza saldo_pendiente + notas + pagos + visitas + inventario)
+function openOperacionModal(clienteId) {
+  const cli = state.clientes.find(c => String(c.id) === String(clienteId));
+  if (!cli) return;
+  const saldoActual = getClienteSaldo(cli);
+
+  const prodOptions = '<option value="">-- Solo cobro / sin despacho de producto --</option>' +
+    state.inventarioBase.map(p => {
+      const um = getProductoUnidad(p);
+      return `<option value="${p.id}" data-precio="${p.precio_venta || p.precio || 0}" data-um="${um}">${p.nombre} (${fmtUsd(p.precio_venta || p.precio || 0)} / ${um})</option>`;
+    }).join('');
+
+  openModal(`
+    <div class="modal-head">
+      <h3>Operación: ${cli.nombre}</h3>
+      <button class="btn btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <p style="font-size:12px; color:var(--amber); margin-bottom:10px;">Saldo pendiente actual: <strong>${fmtUsd(saldoActual)}</strong></p>
+    <form onsubmit="procesarOperacion(event, ${cli.id})">
+      <div class="form-group">
+        <label class="form-label">Producto a Despachar (Opcional)</label>
+        <select id="opProdId" class="select" onchange="recalcOpTotal()">${prodOptions}</select>
+      </div>
+      <div class="row-2">
+        <div class="form-group">
+          <label class="form-label" id="opCantLabel">Cantidad</label>
+          <input id="opCantidad" type="number" step="0.01" min="0" value="0" class="input" oninput="recalcOpTotal()" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Total Venta Nueva ($)</label>
+          <input id="opTotalVenta" type="number" step="0.01" min="0" value="0.00" class="input" />
+        </div>
+      </div>
+      <div class="row-2">
+        <div class="form-group">
+          <label class="form-label">Monto Abonado / Cobrado Hoy ($)</label>
+          <input id="opMontoCobrado" type="number" step="0.01" min="0" value="0.00" class="input" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Método de Pago</label>
+          <select id="opMetodo" class="select">
+            <option value="Efectivo USD">Efectivo USD</option>
+            <option value="Pago Móvil">Pago Móvil</option>
+            <option value="Transferencia">Transferencia</option>
+            <option value="Divisas / Zelle">Divisas / Zelle</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">¿Quién recibió el dinero?</label>
+        <select id="opDestinoDinero" class="select">
+          <option value="cobrador">Lo recibió el Cobrador (en mano / su cuenta)</option>
+          <option value="empresa">Depositado directo a cuenta de la Empresa (Máster)</option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Guardar y Sincronizar al Instante</button>
+    </form>
+  `);
+}
+
+function recalcOpTotal() {
+  const sel = document.getElementById('opProdId');
+  const opt = sel.options[sel.selectedIndex];
+  const precio = parseFloat(opt?.dataset?.precio || '0');
+  const um = opt?.dataset?.um || 'und';
+  document.getElementById('opCantLabel').textContent = `Cantidad (${um})`;
+  const cant = parseFloat(document.getElementById('opCantidad').value || '0');
+  if (precio > 0 && cant > 0) {
+    document.getElementById('opTotalVenta').value = (precio * cant).toFixed(2);
+  }
+}
+
+async function procesarOperacion(e, clienteId) {
+  e.preventDefault();
+  const cli = state.clientes.find(c => String(c.id) === String(clienteId));
+  if (!cli) return;
+
+  const prodId = document.getElementById('opProdId').value;
+  const cant = parseFloat(document.getElementById('opCantidad').value || '0');
+  const venta = parseFloat(document.getElementById('opTotalVenta').value || '0');
+  const cobrado = parseFloat(document.getElementById('opMontoCobrado').value || '0');
+  const metodo = document.getElementById('opMetodo').value;
+  const destino = document.getElementById('opDestinoDinero').value;
+
+  const actorNombre = state.role === 'cobrador' ? state.cobrador.nombre : 'Máster';
+  const actorId = state.role === 'cobrador' ? state.cobrador.id : null;
+
+  const saldoPrevio = getClienteSaldo(cli);
+  const nuevoSaldo = Math.max(0, +(saldoPrevio + venta - cobrado).toFixed(2));
+
+  // Actualizar saldo del cliente de forma atómica (columna numérica + etiqueta en notas)
+  const notasLimpias = String(cli.notas || '').replace(/\[SALDO:[^\]]+\]/gi, '').trim();
+  const nuevasNotas = `${notasLimpias} [SALDO:${nuevoSaldo.toFixed(2)}]`.trim();
+
+  await safeUpdate('clientes', cli.id, {
+    saldo_pendiente: nuevoSaldo,
+    notas: nuevasNotas
+  });
+
+  // Registrar cobro si cobrado > 0
+  if (cobrado > 0) {
+    const tagDestino = destino === 'empresa' ? '[DIRECTO_EMPRESA]' : '[EN_MANO]';
+    await safeInsert('pagos', {
+      cliente_id: cli.id,
+      usuario_id: actorId,
+      monto: cobrado,
+      metodo_pago: `${metodo} • ${actorNombre}`,
+      notas: `${tagDestino} Cobrado por ${actorNombre}`
+    });
+  }
+
+  // Registrar venta/visita si venta > 0
+  if (venta > 0) {
+    await safeInsert('visitas_pedidos', {
+      cliente_id: cli.id,
+      usuario_id: actorId,
+      monto_total: venta,
+      resultado: 'Venta',
+      notas: `Despachado por ${actorNombre}`
+    });
+  }
+
+  // Descontar inventario si se seleccionó producto
+  if (prodId && cant > 0) {
+    const prod = state.inventarioBase.find(p => String(p.id) === String(prodId));
+    if (state.role === 'cobrador') {
+      const asig = state.inventarioAsignado.find(a =>
+        String(a.producto_id) === String(prodId) &&
+        (String(a.usuario_id) === String(state.cobrador.id) || String(a.usuario_id) === String(state.cobrador.urId))
+      );
+      if (asig) {
+        await safeUpdate('inventario_asignado', asig.id, {
+          cantidad: Math.max(0, +(Number(asig.cantidad) - cant).toFixed(2))
+        });
+      }
+    } else if (prod) {
+      const actual = Number(prod.stock_actual ?? prod.cantidad ?? 0);
+      await safeUpdate('inventario', prod.id, {
+        stock_actual: Math.max(0, +(actual - cant).toFixed(2))
+      });
+    }
+  }
+
+  // Registro espejo infalible en movimientos_inventario
+  await safeInsert('movimientos_inventario', {
+    producto_id: prodId || (state.inventarioBase[0]?.id || null),
+    tipo_movimiento: 'OP_LOG|' + JSON.stringify({
+      cobrador: actorNombre,
+      cliente: cli.nombre,
+      venta,
+      cobrado,
+      destino,
+      nuevoSaldo
+    }),
+    cantidad: cant || 1,
+    usuario_id: null
+  });
+
+  closeModal();
+  await loadAllData(true);
+  showToast(`Operación sincronizada. Nuevo saldo de ${cli.nombre}: ${fmtUsd(nuevoSaldo)}`);
+}
+
+// 2. Modal Producto con Selector de Unidad de Medida (und, g, kg, ml, L, oz, m)
+function openProductoModal(prodId = null) {
+  const p = prodId ? state.inventarioBase.find(x => String(x.id) === String(prodId)) : null;
+  const currentUm = getProductoUnidad(p);
+
+  const umOptions = UNIDADES_MEDIDA.map(u =>
+    `<option value="${u.code}" ${u.code === currentUm ? 'selected' : ''}>${u.label}</option>`
+  ).join('');
+
+  openModal(`
+    <div class="modal-head">
+      <h3>${p ? 'Editar Producto' : 'Nuevo Producto en Inventario'}</h3>
+      <button class="btn btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <form onsubmit="guardarProducto(event, ${p ? p.id : 'null'})">
+      <div class="form-group">
+        <label class="form-label">Nombre del Producto / Esencia / Mercancía</label>
+        <input id="prodNombre" class="input" value="${p ? p.nombre : ''}" placeholder="Ej. Esencia Pura Chanel / Perfume 30ml" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Unidad de Medida (Pesaje / Volumen / Cantidad)</label>
+        <select id="prodUnidad" class="select">${umOptions}</select>
+      </div>
+      <div class="row-2">
+        <div class="form-group">
+          <label class="form-label">Precio por Unidad de Medida ($)</label>
+          <input id="prodPrecio" type="number" step="0.01" min="0" class="input" value="${p ? (p.precio_venta || p.precio || 0) : ''}" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Stock en Almacén</label>
+          <input id="prodStock" type="number" step="0.01" min="0" class="input" value="${p ? (p.stock_actual ?? p.cantidad ?? 0) : ''}" required />
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Guardar Producto</button>
+    </form>
+  `);
+}
+
+async function guardarProducto(e, prodId) {
+  e.preventDefault();
+  const nombre = document.getElementById('prodNombre').value.trim();
+  const um = document.getElementById('prodUnidad').value;
+  const precio = parseFloat(document.getElementById('prodPrecio').value || '0');
+  const stock = parseFloat(document.getElementById('prodStock').value || '0');
+
+  const payload = {
+    nombre,
+    unidad_medida: um,
+    descripcion: `[UM:${um}]`,
+    precio_venta: precio,
+    precio: precio,
+    stock_actual: stock,
+    cantidad: stock
+  };
+
+  if (prodId) await safeUpdate('inventario', prodId, payload);
+  else await safeInsert('inventario', payload);
+
+  closeModal();
+  await loadAllData(true);
+  showToast(`Producto guardado (${um})`);
+}
+
+// 3. Modal Asignar Mercancía a Cobrador
+function openAsignarMercanciaModal() {
+  const cobOpts = state.usuarios.filter(u => normalizeStr(u.rol) !== 'master')
+    .map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
+  const prodOpts = state.inventarioBase
+    .map(p => `<option value="${p.id}">${p.nombre} (Disp: ${fmtQty(p.stock_actual ?? p.cantidad ?? 0, getProductoUnidad(p))})</option>`).join('');
+
+  openModal(`
+    <div class="modal-head">
+      <h3>Asignar Mercancía a Cobrador</h3>
+      <button class="btn btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <form onsubmit="asignarMercancia(event)">
+      <div class="form-group">
+        <label class="form-label">Cobrador</label>
+        <select id="asigCobId" class="select" required>${cobOpts}</select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Producto</label>
+        <select id="asigProdId" class="select" required>${prodOpts}</select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Cantidad a Entregar (soporta decimales)</label>
+        <input id="asigCant" type="number" step="0.01" min="0.01" class="input" required />
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Descontar de Almacén y Asignar</button>
+    </form>
+  `);
+}
+
+async function asignarMercancia(e) {
+  e.preventDefault();
+  const cobId = document.getElementById('asigCobId').value;
+  const prodId = document.getElementById('asigProdId').value;
+  const cant = parseFloat(document.getElementById('asigCant').value || '0');
+
+  const prod = state.inventarioBase.find(p => String(p.id) === String(prodId));
+  if (!prod) return;
+
+  const actual = Number(prod.stock_actual ?? prod.cantidad ?? 0);
+  await safeUpdate('inventario', prod.id, { stock_actual: Math.max(0, +(actual - cant).toFixed(2)) });
+
+  const prevAsig = state.inventarioAsignado.find(a => String(a.usuario_id) === String(cobId) && String(a.producto_id) === String(prodId));
+  if (prevAsig) {
+    await safeUpdate('inventario_asignado', prevAsig.id, { cantidad: +(Number(prevAsig.cantidad) + cant).toFixed(2) });
+  } else {
+    await safeInsert('inventario_asignado', { usuario_id: cobId, producto_id: prodId, cantidad: cant });
+  }
+
+  closeModal();
+  await loadAllData(true);
+  showToast('Mercancía asignada correctamente');
+}
+
+// 4. Modal Nuevo Cliente (con control anti-duplicados) y Editar Cliente
+function openNuevoClienteModal(origen) {
+  const rutaOpts = state.rutas.map(r =>
+    `<option value="${r.id}" ${state.cobrador && String(state.cobrador.ruta_id) === String(r.id) ? 'selected' : ''}>${r.nombre}</option>`
+  ).join('');
+
+  openModal(`
+    <div class="modal-head">
+      <h3>Registrar Nuevo Cliente</h3>
+      <button class="btn btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <form onsubmit="guardarNuevoCliente(event)">
+      <div class="form-group">
+        <label class="form-label">Nombre Completo / Comercio</label>
+        <input id="cliNombre" class="input" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Teléfono / WhatsApp</label>
+        <input id="cliTel" class="input" placeholder="0412..." />
+      </div>
+      <div class="row-2">
+        <div class="form-group">
+          <label class="form-label">Ruta</label>
+          <select id="cliRuta" class="select">${rutaOpts}</select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Saldo Inicial ($)</label>
+          <input id="cliSaldo" type="number" step="0.01" min="0" value="0.00" class="input" />
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Guardar Cliente</button>
+    </form>
+  `);
+}
+
+async function guardarNuevoCliente(e) {
+  e.preventDefault();
+  const nombre = document.getElementById('cliNombre').value.trim();
+  const telefono = document.getElementById('cliTel').value.trim();
+  const ruta_id = document.getElementById('cliRuta').value || null;
+  const saldo = parseFloat(document.getElementById('cliSaldo').value || '0');
+
+  // Control anti-duplicados
+  const duplicado = state.clientes.find(c =>
+    normalizeStr(c.nombre) === normalizeStr(nombre) ||
+    (telefono && c.telefono && normalizeStr(c.telefono) === normalizeStr(telefono))
+  );
+  if (duplicado) {
+    const seguir = confirm(`⚠️ Ya existe un cliente registrado como "${duplicado.nombre}" (Saldo: ${fmtUsd(getClienteSaldo(duplicado))}). ¿Deseas crear otro de todas formas?`);
+    if (!seguir) return;
+  }
+
+  await safeInsert('clientes', {
+    nombre,
+    telefono,
+    ruta_id,
+    saldo_pendiente: saldo,
+    notas: `[SALDO:${saldo.toFixed(2)}]`
+  });
+
+  closeModal();
+  await loadAllData(true);
+  showToast('Cliente registrado y sincronizado');
+}
+
+function openEditarClienteModal(clienteId) {
+  const c = state.clientes.find(x => String(x.id) === String(clienteId));
+  if (!c) return;
+  const rutaOpts = state.rutas.map(r =>
+    `<option value="${r.id}" ${String(c.ruta_id) === String(r.id) ? 'selected' : ''}>${r.nombre}</option>`
+  ).join('');
+
+  openModal(`
+    <div class="modal-head">
+      <h3>Editar Cliente</h3>
+      <button class="btn btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <form onsubmit="actualizarCliente(event, ${c.id})">
+      <div class="form-group">
+        <label class="form-label">Nombre</label>
+        <input id="editCliNombre" class="input" value="${c.nombre}" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Teléfono</label>
+        <input id="editCliTel" class="input" value="${c.telefono || ''}" />
+      </div>
+      <div class="row-2">
+        <div class="form-group">
+          <label class="form-label">Ruta Asignada</label>
+          <select id="editCliRuta" class="select">${rutaOpts}</select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Saldo Exacto ($)</label>
+          <input id="editCliSaldo" type="number" step="0.01" min="0" value="${getClienteSaldo(c).toFixed(2)}" class="input" />
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Actualizar Datos en Ambos Paneles</button>
+    </form>
+  `);
+}
+
+async function actualizarCliente(e, id) {
+  e.preventDefault();
+  const c = state.clientes.find(x => String(x.id) === String(id));
+  const nombre = document.getElementById('editCliNombre').value.trim();
+  const telefono = document.getElementById('editCliTel').value.trim();
+  const ruta_id = document.getElementById('editCliRuta').value || null;
+  const saldo = parseFloat(document.getElementById('editCliSaldo').value || '0');
+
+  const notasLimpias = String(c?.notas || '').replace(/\[SALDO:[^\]]+\]/gi, '').trim();
+  await safeUpdate('clientes', id, {
+    nombre,
+    telefono,
+    ruta_id,
+    saldo_pendiente: saldo,
+    notas: `${notasLimpias} [SALDO:${saldo.toFixed(2)}]`.trim()
+  });
+
+  closeModal();
+  await loadAllData(true);
+  showToast('Ficha de cliente unificada al 100%');
+}
+
+async function eliminarCliente(id) {
+  if (!confirm('¿Seguro que deseas eliminar este cliente duplicado o inactivo?')) return;
+  await sb.from('clientes').delete().eq('id', id);
+  await loadAllData(true);
+  showToast('Cliente eliminado');
+}
+
+// 5. Cobradores y Rutas
+function openNuevaRutaModal() {
+  openModal(`
+    <div class="modal-head"><h3>Nueva Ruta</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+    <form onsubmit="crearRuta(event)">
+      <div class="form-group"><label class="form-label">Nombre de la Ruta / Zona</label><input id="rutaNombre" class="input" required /></div>
+      <button type="submit" class="btn btn-primary btn-block">Crear Ruta</button>
+    </form>
+  `);
+}
+async function crearRuta(e) {
+  e.preventDefault();
+  await safeInsert('rutas', { nombre: document.getElementById('rutaNombre').value.trim() });
+  closeModal();
+  await loadAllData(true);
+  showToast('Ruta creada');
+}
+
+function openNuevoCobradorModal() {
+  const rutaOpts = state.rutas.map(r => `<option value="${r.id}">${r.nombre}</option>`).join('');
+  openModal(`
+    <div class="modal-head"><h3>Nuevo Cobrador</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+    <form onsubmit="crearCobrador(event)">
+      <div class="form-group"><label class="form-label">Nombre</label><input id="newCobNombre" class="input" required /></div>
+      <div class="row-2">
+        <div class="form-group"><label class="form-label">PIN</label><input id="newCobPin" class="input" value="1234" required /></div>
+        <div class="form-group"><label class="form-label">Comisión (%)</label><input id="newCobCom" type="number" step="0.5" value="10" class="input" required /></div>
+      </div>
+      <div class="form-group"><label class="form-label">Ruta</label><select id="newCobRuta" class="select">${rutaOpts}</select></div>
+      <button type="submit" class="btn btn-primary btn-block">Guardar Cobrador</button>
+    </form>
+  `);
+}
+async function crearCobrador(e) {
+  e.preventDefault();
+  const payload = {
+    nombre: document.getElementById('newCobNombre').value.trim(),
+    pin: document.getElementById('newCobPin').value.trim(),
+    comision_pct: parseFloat(document.getElementById('newCobCom').value || '10'),
+    ruta_id: document.getElementById('newCobRuta').value || null,
+    rol: 'cobrador'
+  };
+  await safeInsert('Usuarios', payload);
+  await safeInsert('usuarios_ruta', payload);
+  closeModal();
+  await loadAllData(true);
+  showToast('Cobrador creado');
+}
+
+function openEditarCobradorModal(id) {
+  const c = state.usuarios.find(u => String(u.id) === String(id));
+  if (!c) return;
+  const rutaOpts = state.rutas.map(r => `<option value="${r.id}" ${String(c.ruta_id) === String(r.id) ? 'selected' : ''}>${r.nombre}</option>`).join('');
+  openModal(`
+    <div class="modal-head"><h3>Configurar Cobrador</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+    <form onsubmit="actualizarCobrador(event, ${c.id})">
+      <div class="form-group"><label class="form-label">Nombre</label><input id="edCobNombre" class="input" value="${c.nombre}" required /></div>
+      <div class="row-2">
+        <div class="form-group"><label class="form-label">PIN</label><input id="edCobPin" class="input" value="${c.pin}" required /></div>
+        <div class="form-group"><label class="form-label">Comisión (%)</label><input id="edCobCom" type="number" step="0.5" value="${c.comision_pct}" class="input" required /></div>
+      </div>
+      <div class="form-group"><label class="form-label">Ruta Asignada</label><select id="edCobRuta" class="select">${rutaOpts}</select></div>
+      <button type="submit" class="btn btn-primary btn-block">Guardar Cambios</button>
+    </form>
+  `);
+}
+async function actualizarCobrador(e, id) {
+  e.preventDefault();
+  const payload = {
+    nombre: document.getElementById('edCobNombre').value.trim(),
+    pin: document.getElementById('edCobPin').value.trim(),
+    comision_pct: parseFloat(document.getElementById('edCobCom').value || '10'),
+    ruta_id: document.getElementById('edCobRuta').value || null
+  };
+  await safeUpdate('Usuarios', id, payload);
+  closeModal();
+  await loadAllData(true);
+  showToast('Cobrador actualizado');
+}
+
+// -------------------- RENDICIÓN DE CUENTAS + COMPRESIÓN DE VOUCHER --------------------
+function handleVoucherFile(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    const img = new Image();
+    img.onload = function() {
+      const canvas = document.createElement('canvas');
+      const maxW = 720;
+      const scale = Math.min(1, maxW / img.width);
+      canvas.width = img.width * scale;
+      canvas.height = img.height * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      state.voucherBase64 = canvas.toDataURL('image/jpeg', 0.68);
+      const preview = document.getElementById('voucherPreviewImg');
+      preview.src = state.voucherBase64;
+      preview.classList.remove('hidden');
+      showToast('Comprobante adjuntado y optimizado');
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+async function enviarRendicionCuentas(e) {
+  e.preventDefault();
+  const cob = state.cobrador;
+  if (!cob) return;
+  const stats = getCobradorDailyStats(cob);
+  const montoTransferido = parseFloat(document.getElementById('rendMontoTransferido').value || '0');
+  const referencia = document.getElementById('rendReferencia').value.trim();
+  const notas = document.getElementById('rendNotas').value.trim();
+
+  const rendObj = {
+    cobradorNombre: cob.nombre,
+    montoTransferido,
+    referencia,
+    notas,
+    comision: stats.comisionGanada,
+    cobradoMano: stats.cobradoManoHoy,
+    cobradoDirecto: stats.cobradoDirectoEmpresaHoy,
+    reintegroSolicitado: stats.reintegroEmpresaACobrador,
+    voucherImg: state.voucherBase64 || null,
+    estado: 'pendiente'
+  };
+
+  await safeInsert('movimientos_inventario', {
+    producto_id: state.inventarioBase[0]?.id || null,
+    tipo_movimiento: 'RENDICION|' + JSON.stringify(rendObj),
+    cantidad: 1,
+    usuario_id: null
+  });
+
+  state.voucherBase64 = null;
+  document.getElementById('voucherPreviewImg').classList.add('hidden');
+  document.getElementById('rendReferencia').value = '';
+  document.getElementById('rendNotas').value = '';
+
+  await loadAllData(true);
+  showToast('Rendición de cuentas y comprobante enviados al Máster');
+}
+
+async function aprobarRendicion(dbId) {
+  const r = state.rendiciones.find(x => String(x.dbId) === String(dbId));
+  if (!r) return;
+  const updated = { ...r, estado: 'aprobado' };
+  delete updated.dbId;
+  delete updated.created_at;
+  await safeUpdate('movimientos_inventario', dbId, {
+    tipo_movimiento: 'RENDICION|' + JSON.stringify(updated)
+  });
+  await loadAllData(true);
+  showToast('Rendición aprobada y liquidada');
+}
+
+// -------------------- INICIO --------------------
+window.addEventListener('DOMContentLoaded', async () => {
+  updateBcvUI();
+  initRealtimeSync();
+  await loadAllData(true);
+  const { data } = await sb.auth.getSession();
+  if (data?.session?.user) {
+    state.role = 'master';
+    state.masterUser = data.session.user;
+    enterApp();
+  }
+});
+</script>
+</body>
+</html>
