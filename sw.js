@@ -1,9 +1,10 @@
-const CACHE_NAME = 'control-rutas-v10-2-cache-v1';
+const CACHE_NAME = 'control-rutas-v10-3-cache-v1';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './icon.svg'
+  './icon.svg',
+  './pago_movil.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -15,7 +16,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k.startsWith('control-rutas-') && k !== CACHE_NAME).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -25,6 +26,23 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   if (req.url.includes('supabase.co')) return;
+
+  if (req.mode === 'navigate' && new URL(req.url).origin === self.location.origin) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      try {
+        const res = await fetch(req);
+        if (res && res.ok) {
+          await cache.put(req, res.clone());
+          return res;
+        }
+        return (await cache.match(req)) || res;
+      } catch (_) {
+        return (await cache.match(req)) || (await cache.match('./index.html')) || Response.error();
+      }
+    })());
+    return;
+  }
 
   event.respondWith(
     caches.match(req).then((cached) => {

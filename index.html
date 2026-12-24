@@ -172,6 +172,16 @@
       width: 100%; max-height: 220px; object-fit: contain; border-radius: 10px;
       border: 1px solid var(--border); background: #050c09; margin-top: 8px;
     }
+    /* Historial de cuenta y foto QR — se integra con el diseño existente. */
+    .hist-btn { grid-column: 1 / -1; width:100%; }
+    .hist-card { border:1px solid var(--border); border-radius:12px; padding:11px; margin:8px 0; background:var(--bg-card-2); }
+    .hist-card p { font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+    .hist-card .hist-saldos { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding-top:8px; margin-top:8px; border-top:1px solid var(--border); }
+    .hist-card .hist-saldos span { display:block; color:var(--muted); font-size:11px; }
+    .hist-card .hist-saldos strong { display:block; font-size:15px; }
+    .hist-section { margin-top:16px; font-size:14px; }
+    .qr-cobro-img { display:block; width:100%; max-width:420px; height:auto; margin:12px auto; border-radius:10px; background:white; }
+    #cobroMensajeTexto { min-height:240px; resize:vertical; }
   </style>
 </head>
 <body>
@@ -181,7 +191,7 @@
     <div class="brand">
       <div class="brand-icon">CR</div>
       <div>
-        <div class="brand-title">Control Rutas <span id="topRoleBadge" class="badge-role">v10.2</span></div>
+        <div class="brand-title">Control Rutas <span id="topRoleBadge" class="badge-role">v10.3</span></div>
         <div class="brand-sub"><span id="syncDot" class="sync-dot"></span><span id="topUserSub">Sincronización en vivo</span></div>
       </div>
     </div>
@@ -399,6 +409,8 @@
           <div class="form-group">
             <label class="form-label">URL Imagen Código QR de Pago (Opcional)</label>
             <input id="cfgUrlQr" type="url" class="input" placeholder="https://..." />
+            <img id="cfgFotoQR" class="qr-cobro-img" alt="Foto del QR que se adjuntará al mensaje" hidden />
+            <p style="font-size:11px;color:var(--muted);margin-top:4px;">El QR se envía como foto desde el menú de compartir. El enlace anterior no se incluirá en el mensaje.</p>
           </div>
           <button type="submit" class="btn btn-primary btn-block">Guardar Configuración de Pagos y BCV</button>
         </form>
@@ -956,6 +968,154 @@ function getClienteSaldo(c) {
   return 0;
 }
 
+
+// -------------------- HISTORIAL DE SALDOS (TABLAS EXISTENTES) --------------------
+const CR_HIST_LIMIT = 4;
+const histEsc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const histFecha = value => {
+  const d = new Date(value);
+  return value && !Number.isNaN(d.getTime()) ? d.toLocaleString('es-VE', { timeZone:'America/Caracas', dateStyle:'short', timeStyle:'short' }) : 'Fecha no disponible';
+};
+const histDinero = value => value !== null && value !== undefined && Number.isFinite(Number(value)) ? fmtUsd(Number(value)) : 'No registrado';
+function histEncode(obj) {
+  return btoa(Array.from(new TextEncoder().encode(JSON.stringify(obj)), b => String.fromCharCode(b)).join(''));
+}
+function histDecode(tag) {
+  try { return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(tag), c => c.charCodeAt(0)))); }
+  catch (_) { return null; }
+}
+function histDato(notas, etiqueta) {
+  const match=String(notas || '').match(new RegExp('\\['+etiqueta+':([A-Za-z0-9+/=]+)\\]','i'));
+  return match ? histDecode(match[1]) : null;
+}
+function histLimpiar(notas) {
+  return String(notas || '').replace(/\[CR_OP:[A-Za-z0-9+/=]+\]/gi,'').replace(/\[CR_HIST:[A-Za-z0-9+/=]+\]/gi,'').trim();
+}
+function histCambios(cliente) {
+  const datos=histDato(cliente?.notas,'CR_HIST');
+  return Array.isArray(datos) ? datos.filter(x=>x && x.id && x.fecha) : [];
+}
+function histNotasCliente(cliente, nuevoSaldo, registro = null) {
+  const anteriores=histCambios(cliente);
+  const historial=registro ? [registro,...anteriores.filter(m=>m.id!==registro.id)].slice(0,CR_HIST_LIMIT) : anteriores;
+  // Conserva las notas anteriores; solo reemplaza los marcadores internos gestionados.
+  const limpia=histLimpiar(cliente?.notas).replace(/\[SALDO:[^\]]+\]/gi,'').trim();
+  return (limpia+' [SALDO:'+Number(nuevoSaldo).toFixed(2)+']'+(historial.length?' [CR_HIST:'+histEncode(historial)+']':'')).trim();
+}
+function histNuevoRegistro(tipo, antes, despues, venta=0, cobrado=0, metodo='', referencia='', detalle='') {
+  const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const h=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  const id=crypto.randomUUID?.() || h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);
+  return {id,fecha:new Date().toISOString(),
+    tipo,antes:Number(antes),despues:Number(despues),venta:Number(venta),cobrado:Number(cobrado),metodo,referencia,
+    actor:state.role==='cobrador' ? (state.cobrador?.nombre || 'Cobrador') : 'Máster',detalle};
+}
+function histAuditoriaMovimiento(m) {
+  if(!m || !['CR_OPERACION','CR_AJUSTE'].includes(m.tipo_movimiento))return null;
+  try { const d=JSON.parse(m.observacion);return d?.id && d?.fecha?d:null; }catch(_){return null;}
+}
+function histCombinarCambios(a,b) {
+  const mapa=new Map();
+  [...a,...b].filter(Boolean).forEach(x=>{if(x.id)mapa.set(String(x.id),x);});
+  return [...mapa.values()].sort((x,y)=>(Date.parse(y.fecha)||0)-(Date.parse(x.fecha)||0));
+}
+function histMovimientoPayload(cli,registro,actorId,prodId,cant) {
+  return {id:registro.id,cliente_id:cli.id,usuario_id:actorId||null,producto_id:prodId||null,
+    tipo_movimiento:registro.tipo==='ajuste'?'CR_AJUSTE':'CR_OPERACION',cantidad:cant||1,
+    observacion:JSON.stringify(registro),fecha:registro.fecha};
+}
+function histSaldos(registro) {
+  return '<div class="hist-saldos"><div><span>Saldo anterior</span><strong>'+histEsc(histDinero(registro?.antes))+'</strong></div>'+
+    '<div><span>Saldo posterior</span><strong>'+histEsc(histDinero(registro?.despues))+'</strong></div></div>';
+}
+function histPagoHTML(p, pendiente=false, auditMap=new Map()) {
+  const op=auditMap.get(String(p.id)) || histDato(p.notas,'CR_OP');
+  const titulo=histEsc(p.metodo_pago || 'Abono');
+  return '<article class="hist-card"><div style="display:flex;justify-content:space-between;gap:8px;"><span class="pill '+(pendiente?'pill-amber':'pill-green')+'">'+(pendiente?'Pendiente de sincronizar':'Pago registrado')+'</span>'+
+    '<strong style="color:var(--green-bright);">'+histEsc(histDinero(p.monto_usd ?? p.monto))+'</strong></div>'+
+    '<p style="margin-top:8px;color:var(--muted);">'+histEsc(histFecha(p.fecha_pago || p.created_at || op?.fecha))+'</p>'+
+    '<p>'+titulo+'</p>'+
+    ((p.referencia||op?.referencia)?'<p>Referencia: '+histEsc(p.referencia||op.referencia)+'</p>':'')+
+    (op?.venta>0?'<p>Venta incluida en esta operación: '+histEsc(fmtUsd(op.venta))+'</p>':'')+
+    (op?.actor?'<p>Registrado por: '+histEsc(op.actor)+'</p>':'')+
+    (!op&&p.notas?'<p>'+histEsc(histLimpiar(p.notas))+'</p>':'')+
+    histSaldos(op)+(!op?'<p style="color:var(--muted);margin-top:6px">Pago antiguo: el sistema no guardó sus saldos anterior y posterior.</p>':'')+'</article>';
+}
+function histCambioHTML(op) {
+  let titulo=op.tipo==='ajuste' ? 'Corrección de saldo' : 'Despacho / cobro';
+  return '<article class="hist-card"><strong>'+histEsc(titulo)+'</strong><p style="color:var(--muted);">'+histEsc(histFecha(op.fecha))+' · '+histEsc(op.actor || 'Operador no registrado')+'</p>'+
+    (op.tipo==='ajuste' ? '<p>Motivo: '+histEsc(op.detalle || 'No registrado')+'</p>' :
+      '<p>Venta nueva: '+histEsc(histDinero(op.venta))+' · Abonado: '+histEsc(histDinero(op.cobrado))+'</p>'+
+      (op.metodo&&op.cobrado>0?'<p>Método: '+histEsc(op.metodo)+'</p>':'')+
+      (op.referencia?'<p>Referencia: '+histEsc(op.referencia)+'</p>':''))+
+    histSaldos(op)+'</article>';
+}
+function histClientePermitido(id) {
+  if (!state.role) return null;
+  const c=state.clientes.find(x=>String(x.id)===String(id));
+  return c || null; // Opera sobre los mismos clientes que ya muestra el panel original.
+}
+let histConsulta=0;
+async function openHistorialCliente(clienteId) {
+  const cli=histClientePermitido(clienteId);
+  if (!cli) return;
+  const consulta=++histConsulta;
+  openModal(`
+    <div class="modal-head"><h3>🧾 Historial · ${histEsc(getCliName(cli))}</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="hist-card" style="margin-top:0"><p style="color:var(--muted)">Saldo actual de la ficha</p><strong id="histSaldoActual" style="font-size:23px;color:var(--amber);">${histEsc(fmtUsd(getClienteSaldo(cli)))}</strong></div>
+    <p id="histFuente" style="font-size:12px;color:var(--muted);line-height:1.5;">Consultando cobros del cliente...</p>
+    <h4 class="hist-section">Últimos 4 pagos</h4><div id="histPagos"></div>
+    <h4 class="hist-section">Últimos cambios de saldo</h4><p style="font-size:11px;color:var(--muted);margin-top:4px">No se deducen saldos antiguos que no fueron guardados. Las correcciones indican el motivo.</p><div id="histCambios"></div>
+    <button class="btn btn-sm btn-blue btn-block" style="margin-top:12px;" onclick="openHistorialCliente('${histEsc(String(cli.id))}')">↻ Actualizar historial</button>
+  `);
+  // La consulta se hace por cliente, no sobre el límite global de 300 pagos de la pantalla.
+  let pagos=state.pagos.filter(p=>String(p.cliente_id)===String(cli.id));
+  let cambios=histCombinarCambios(histCambios(cli),state.movimientos.filter(m=>String(m.cliente_id)===String(cli.id)).map(histAuditoriaMovimiento));
+  let saldoFicha=getClienteSaldo(cli);
+  let auditMap=new Map(cambios.map(x=>[String(x.id),x]));
+  let fuente='Copia local del dispositivo; puede no incluir todos los cobros.';
+  if (sb && navigator.onLine && !String(cli.id).startsWith('local_')) {
+    try {
+      const [rPagos,rCli,rCambios]=await Promise.all([
+        sb.from('pagos').select('*').eq('cliente_id',cli.id).order('fecha_pago',{ascending:false,nullsFirst:false}).order('id',{ascending:false}).limit(CR_HIST_LIMIT),
+        sb.from('clientes').select('*').eq('id',cli.id).maybeSingle(),
+        sb.from('movimientos_inventario').select('*').eq('cliente_id',cli.id).in('tipo_movimiento',['CR_OPERACION','CR_AJUSTE']).order('fecha',{ascending:false,nullsFirst:false}).limit(CR_HIST_LIMIT)
+      ]);
+      if (rPagos.error) throw rPagos.error;
+      pagos=rPagos.data || [];
+      if (!rCli.error && rCli.data) {
+        // Si hay actualizaciones pendientes locales, no ocultar su auditoría.
+        const tienePendientes=getOfflineQueue().some(item=>item.table==='clientes'&&String(item.recordId)===String(cli.id));
+        if (!tienePendientes) { cambios=histCambios(rCli.data);saldoFicha=getClienteSaldo(rCli.data); }
+      }
+      if(!rCambios.error)cambios=histCombinarCambios(cambios,(rCambios.data||[]).map(histAuditoriaMovimiento));
+      auditMap=new Map(cambios.map(x=>[String(x.id),x]));
+      const ids=pagos.map(x=>x.id).filter(Boolean);
+      if(ids.length){
+        const rAudit=await sb.from('movimientos_inventario').select('*').eq('cliente_id',cli.id).in('id',ids);
+        if(!rAudit.error)(rAudit.data||[]).map(histAuditoriaMovimiento).filter(Boolean).forEach(x=>auditMap.set(String(x.id),x));
+      }
+      fuente=(rCli.error||rCambios.error)?'Pagos consultados en Supabase; parte del historial de saldos proviene de la copia local.':'Pagos consultados directamente en Supabase.';
+    } catch (_) {
+      fuente='No fue posible consultar Supabase. Se muestra la copia local; actualice cuando haya conexión.';
+    }
+  }
+  if (consulta!==histConsulta || !document.getElementById('histPagos') || document.getElementById('modalBackdrop').classList.contains('hidden')) return;
+  // Los pagos aún en la cola offline no se muestran como confirmados por la base de datos.
+  const cola=getOfflineQueue().filter(q=>q.action==='insert'&&q.table==='pagos'&&String(q.payload?.cliente_id)===String(cli.id)).map(q=>q.payload);
+  const claveHist=p=>p.id || ((p.fecha_pago||p.created_at)+'|'+(p.monto_usd??p.monto)+'|'+(p.metodo_pago||''));
+  const clavesPend=new Set(cola.map(claveHist));
+  const resultado=pagos.filter(p=>!clavesPend.has(claveHist(p))).map(p=>({p,pendiente:false}));
+  cola.forEach(p=>resultado.push({p,pendiente:true}));
+  resultado.sort((a,b)=>(Date.parse(b.p.fecha_pago||b.p.created_at)||0)-(Date.parse(a.p.fecha_pago||a.p.created_at)||0));
+  document.getElementById('histSaldoActual').textContent=fmtUsd(saldoFicha);
+  document.getElementById('histFuente').textContent=fuente+(cola.length?' También hay '+cola.length+' pago(s) pendiente(s) de sincronizar.':'');
+  document.getElementById('histPagos').innerHTML=resultado.slice(0,CR_HIST_LIMIT).map(x=>histPagoHTML(x.p,x.pendiente,auditMap)).join('')||
+    '<p style="font-size:12px;color:var(--muted);margin-top:8px;">No se encontraron pagos en la fuente consultada.</p>';
+  document.getElementById('histCambios').innerHTML=cambios.slice(0,CR_HIST_LIMIT).map(histCambioHTML).join('')||
+    '<p style="font-size:12px;color:var(--muted);margin-top:8px;">Se registrarán aquí los cambios de saldo a partir de esta versión. No se han inventado movimientos anteriores.</p>';
+}
+
 function getCleanNotas(notas) {
   return String(notas || '')
     .replace(/\[SALDO:[^\]]+\]/gi, '')
@@ -1050,7 +1210,7 @@ async function safeInsert(table, payload) {
   return { data: null, error: { message: 'No se pudo insertar en ' + table } };
 }
 
-async function safeUpdate(table, id, payload) {
+async function safeUpdate(table, id, payload, saldoGuard=null) {
   if (!navigator.onLine || !sb || String(id).startsWith('local_')) {
     enqueueOfflineOp({ action: 'update', table, recordId: id, payload });
     return { data: [{ id, ...payload }], error: null, offline: true };
@@ -1075,7 +1235,12 @@ async function safeUpdate(table, id, payload) {
 
   for (let attempt = 0; attempt < 12; attempt++) {
     try {
-      const { data, error } = await sb.from(table).update(clean).eq('id', id).select();
+      let query=sb.from(table).update(clean).eq('id',id);
+      if(saldoGuard && table==='clientes'){
+        query=saldoGuard.saldo_pendiente==null?query.is('saldo_pendiente',null):query.eq('saldo_pendiente',saldoGuard.saldo_pendiente);
+        query=saldoGuard.notas==null?query.is('notas',null):query.eq('notas',saldoGuard.notas);
+      }
+      const { data, error } = await query.select();
       if (!error) return { data, error: null };
       const msg = error.message || '';
       const colMatch = msg.match(/Could not find the '([^']+)' column/i) || msg.match(/column "([^"]+)" of relation/i);
@@ -1147,9 +1312,9 @@ async function loadAllData(silent = true) {
       sb.from('usuarios_ruta').select('*'),
       sb.from('clientes').select('*'),
       sb.from('inventario_asignado').select('*'),
-      sb.from('pagos').select('*').order('created_at', { ascending: false }).limit(300),
-      sb.from('visitas_pedidos').select('*').order('created_at', { ascending: false }).limit(300),
-      sb.from('movimientos_inventario').select('*').order('created_at', { ascending: false }).limit(400),
+      sb.from('pagos').select('*').order('fecha_pago', { ascending: false, nullsFirst:false }).limit(300),
+      sb.from('visitas_pedidos').select('*').order('fecha_visita', { ascending: false, nullsFirst:false }).limit(300),
+      sb.from('movimientos_inventario').select('*').order('fecha', { ascending: false, nullsFirst:false }).limit(400),
       sb.from('configuracion_sistema').select('*').limit(1).maybeSingle()
     ]);
 
@@ -1176,9 +1341,9 @@ async function loadAllData(silent = true) {
     state.clientes = (resClientes.data || []).sort((a, b) => getCliName(a).localeCompare(getCliName(b)));
     state.inventarioBase = (resInvBase.data || []).sort((a, b) => getProdName(a).localeCompare(getProdName(b)));
     state.inventarioAsignado = resInvAsig.data || [];
-    state.pagos = resPagos.data || [];
-    state.visitas = resVisitas.data || [];
-    state.movimientos = resMovs.data || [];
+    if(!resPagos.error) state.pagos = resPagos.data || [];
+    if(!resVisitas.error) state.visitas = resVisitas.data || [];
+    if(!resMovs.error) state.movimientos = resMovs.data || [];
 
     const uList = resUsuarios.data || [];
     const urList = resUsuariosRuta.data || [];
@@ -1321,7 +1486,7 @@ function getCobradorDailyStats(cob) {
   let cobradoDirectoEmpresaHoy = 0;
   let opsCount = 0;
 
-  const pagosHoy = state.pagos.filter(p => isToday(p.created_at));
+  const pagosHoy = state.pagos.filter(p => isToday(p.fecha_pago || p.created_at));
   pagosHoy.forEach(p => {
     const nota = String(p.notas || p.metodo_pago || '');
     const matchById = p.usuario_id && cobIds.has(String(p.usuario_id));
@@ -1329,7 +1494,7 @@ function getCobradorDailyStats(cob) {
     if (matchById || matchByName) {
       const monto = Number(p.monto_usd ?? p.monto ?? 0);
       opsCount++;
-      if (nota.includes('[DIRECTO_EMPRESA]')) {
+      if (p.cobrado_por_master===true || nota.includes('[DIRECTO_EMPRESA]')) {
         cobradoDirectoEmpresaHoy += monto;
       } else {
         cobradoManoHoy += monto;
@@ -1337,19 +1502,19 @@ function getCobradorDailyStats(cob) {
     }
   });
 
-  const visitasHoy = state.visitas.filter(v => isToday(v.created_at));
+  const visitasHoy = state.visitas.filter(v => isToday(v.fecha_visita || v.created_at));
   visitasHoy.forEach(v => {
     const nota = String(v.notas || v.resultado || v.estado || '');
     const matchById = v.usuario_id && cobIds.has(String(v.usuario_id));
     const matchByName = nota.toLowerCase().includes(cobNameNorm);
     if (matchById || matchByName) {
-      const totalVenta = Number(v.total_usd ?? v.monto_total ?? v.total ?? 0);
+      const totalVenta = Number(v.monto_total_usd ?? v.total_usd ?? v.monto_total ?? v.total ?? 0);
       if (totalVenta > 0) ventasHoy += totalVenta;
     }
   });
 
   const movLogsHoy = state.movimientos.filter(m =>
-    isToday(m.created_at) && String(m.tipo_movimiento || '').startsWith('OP_LOG|')
+    isToday(m.fecha || m.created_at) && String(m.tipo_movimiento || '').startsWith('OP_LOG|')
   );
   movLogsHoy.forEach(m => {
     try {
@@ -1523,6 +1688,9 @@ function populateConfigTabInputs() {
   if (document.getElementById('cfgTelefonoMaster')) document.getElementById('cfgTelefonoMaster').value = state.systemConfig.telefono_master || '';
   if (document.getElementById('cfgDatosBancarios')) document.getElementById('cfgDatosBancarios').value = state.systemConfig.datos_bancarios || '';
   if (document.getElementById('cfgUrlQr')) document.getElementById('cfgUrlQr').value = state.systemConfig.url_qr_pago || '';
+  const qrImg=document.getElementById('cfgFotoQR');
+  if(qrImg){const qr=qrCobroActual();qrImg.hidden=!qr.src;if(qr.src && qrImg.getAttribute('src')!==qr.src)qrImg.src=qr.src;}
+
 }
 
 async function saveSystemConfig(e) {
@@ -1559,6 +1727,7 @@ async function saveSystemConfig(e) {
 
   updateBcvUI();
   renderAll();
+  populateConfigTabInputs();
   showToast('Configuración de BCV y datos de pago guardada');
 }
 
@@ -1635,7 +1804,7 @@ function renderMasterResumen() {
   const clientesConDeuda = state.clientes.filter(c => getClienteSaldo(c) > 0).length;
   document.getElementById('mKpiUnidadesCalle').textContent = `${clientesConDeuda} clientes con saldo`;
 
-  const pagosHoy = state.pagos.filter(p => isToday(p.created_at));
+  const pagosHoy = state.pagos.filter(p => isToday(p.fecha_pago || p.created_at));
   document.getElementById('mUltimosMovimientos').innerHTML = pagosHoy.length
     ? pagosHoy.map(p => {
         const cli = state.clientes.find(c => String(c.id) === String(p.cliente_id));
@@ -1644,7 +1813,7 @@ function renderMasterResumen() {
           <div class="list-item" style="display:flex; justify-content:space-between; align-items:center;">
             <div>
               <strong>${cli ? getCliName(cli) : 'Cliente'}</strong>
-              <div style="font-size:11px; color:var(--muted);">${p.metodo_pago || 'Abono'} • ${p.notas || ''}</div>
+              <div style="font-size:11px; color:var(--muted);">${histEsc(p.metodo_pago || 'Abono')} • ${histEsc(histLimpiar(p.notas))}</div>
             </div>
             <span class="pill pill-green">+${fmtUsd(monto)}</span>
           </div>
@@ -1684,6 +1853,7 @@ function buildClienteCardHTML(c, isMaster) {
         <button class="btn btn-sm btn-primary" onclick="openOperacionModal('${c.id}')">🛒 Despachar / Cobrar</button>
         <button class="btn btn-sm btn-green-soft" onclick="sendWhatsAppEstadoCuenta('${c.id}')">📲 Cobro / Cuentas</button>
         <button class="btn btn-sm" onclick="openEditarClienteModal('${c.id}')">✏️ Editar</button>
+        <button class="btn btn-sm btn-blue hist-btn" onclick="openHistorialCliente('${c.id}')">🧾 Historial de cobros</button>
       </div>
       ${isMaster ? `
         <div style="margin-top:6px; text-align:right;">
@@ -1881,44 +2051,95 @@ ${linkDirecto}`;
 }
 
 // -------------------- ENVÍO DE COBRO / CUENTAS WHATSAPP AL CLIENTE --------------------
+function qrCobroActual() {
+  const raw=normalizeImageUrl(state.systemConfig.url_qr_pago || '');
+  const anterior='https://lh3.googleusercontent.com/d/1hUAb6OJtGmvEffAXN9hQb2szd1TAj_HO';
+  if (!raw || raw.replace(/\/+$/,'')===anterior) return {src:'./pago_movil.png',original:true};
+  // Se conserva cualquier QR distinto configurado por el administrador.
+  try { const url=new URL(raw,location.href); if (url.protocol==='https:' || (url.origin===location.origin && url.protocol==='http:')) return {src:url.href,original:false}; }
+  catch (_) {}
+  return {src:'',original:false};
+}
+function datosCobroParaMensaje(qr) {
+  // Datos bancarios y Binance siguen viniendo de la configuración original de Supabase.
+  const bancos=String(state.systemConfig.datos_bancarios || '').trim();
+  if (!qr.original) return bancos || 'Solicitar datos bancarios al asesor.';
+  const movil='*Pago Móvil — Banesco (0134)*\nTeléfono: 0412-3184756\nCédula: V-16246468\nTitular: MISAEL FUENMAYOR';
+  // Si el texto ya muestra el teléfono, se evita duplicar la sección.
+  return normalizeStr(bancos).includes('pago movil') && bancos.replace(/\D/g,'').includes('04123184756') ? bancos :
+    [bancos,movil].filter(Boolean).join('\n\n');
+}
+let cobroVista=null, cobroQRArchivo=null, cobroToken=0;
 function sendWhatsAppEstadoCuenta(clienteId) {
-  const c = state.clientes.find(x => String(x.id) === String(clienteId));
+  const c=histClientePermitido(clienteId);
   if (!c) return;
-  const phone = formatPhoneVE(c.telefono);
-  if (!phone) return showToast('Este cliente no tiene teléfono registrado.', true);
-
-  const saldo = getClienteSaldo(c);
-  const tasa = state.bcvRate;
-  const bancos = state.systemConfig.datos_bancarios || 'Solicitar datos bancarios al asesor';
-  const qr = state.systemConfig.url_qr_pago ? `
-
-📲 *Código QR de Pago:*
-${state.systemConfig.url_qr_pago}` : '';
-
-  const notaBcv = tasa > 0
-    ? `
-⚠️ _Nota: El monto en bolívares corresponde a la tasa BCV de hoy (Bs. ${tasa.toFixed(2)}). Si va a pagar en las próximas horas, consulte previamente para confirmar la tasa vigente._`
-    : '';
-
-  const deudaTxt = saldo > 0
-    ? `Le recordamos que presenta un saldo pendiente de *${fmtUsd(saldo)}* *(Bs. ${(saldo * tasa).toFixed(2)} a tasa BCV de hoy)*.${notaBcv}
-
-`
-    : `Su cuenta se encuentra al día. Le compartimos nuestros datos oficiales para sus próximos pedidos:${notaBcv}
-
-`;
-
-  const msg = `Estimado cliente *${getCliContact(c) || getCliName(c)}*,
-
-` +
-    deudaTxt +
-    `💳 *Métodos de Pago Disponibles:*
-${bancos}${qr}
-
-` +
-    `Por favor envíenos su comprobante por esta vía. ¡Muchas gracias!`;
-
-  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+  const phone=formatPhoneVE(c.telefono);
+  if (!phone) return showToast('Este cliente no tiene teléfono registrado.',true);
+  const saldo=getClienteSaldo(c);
+  const tasa=state.bcvRate;
+  const qr=qrCobroActual();
+  const bancos=datosCobroParaMensaje(qr);
+  const notaBcv=tasa>0 ? `\n⚠️ _El equivalente en bolívares usa la tasa BCV de referencia del sistema (Bs. ${tasa.toFixed(2)}). Confirme la tasa vigente antes de pagar._` : '';
+  const deudaTxt=saldo>0
+    ? `Le recordamos que presenta un saldo pendiente de *${fmtUsd(saldo)}*${tasa>0?' *(Bs. '+(saldo*tasa).toFixed(2)+' a tasa BCV de referencia)*':''}.${notaBcv}\n\n`
+    : 'Su cuenta se encuentra al día. Le compartimos nuestros datos oficiales para sus próximos pedidos:\n\n';
+  // No se envía un enlace de Google Sites: la foto se adjunta mediante el menú de compartir.
+  const msg=`Estimado cliente *${getCliContact(c) || getCliName(c)}*,\n\n`+deudaTxt+
+    `💳 *Métodos de Pago Disponibles:*\n${bancos}\n\n`+
+    'Por favor, envíenos su comprobante por esta vía. ¡Muchas gracias!';
+  const token=++cobroToken;
+  cobroVista={phone,msg,qr,token};cobroQRArchivo=null;
+  openModal(`
+    <div class="modal-head"><h3>📲 Cobro / Cuentas</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+    <label class="form-label" for="cobroMensajeTexto">Mensaje para ${histEsc(getCliContact(c) || getCliName(c))}</label>
+    <textarea id="cobroMensajeTexto" class="textarea" readonly>${histEsc(msg)}</textarea>
+    ${qr.src?'<img id="cobroFoto" class="qr-cobro-img" alt="Foto del Código QR de Pago Móvil" src="'+histEsc(qr.src)+'">':'<p style="color:var(--muted);font-size:12px">Configura una imagen QR válida en BCV &amp; Pagos.</p>'}
+    <p id="cobroCompartirEstado" style="font-size:12px;color:var(--muted);line-height:1.5;margin:10px 0;">Preparando la foto. Selecciona el chat de este cliente al compartir.</p>
+    <button id="btnCompartirFotoQR" class="btn btn-whatsapp btn-block" onclick="compartirCobroFoto()" disabled>📲 Compartir texto + foto QR</button>
+    <div class="row-2" style="margin-top:8px;">
+      <button class="btn btn-sm" onclick="abrirWhatsAppCliente()">Abrir WhatsApp del cliente</button>
+      <button class="btn btn-sm btn-blue" onclick="descargarFotoCobro()">Guardar foto QR</button>
+    </div>
+    <p style="font-size:11px;color:var(--muted);margin-top:10px;">Si WhatsApp no admite enviar la foto y el texto juntos, abre el chat del cliente y adjunta la foto guardada. Comprueba ambos antes de pulsar enviar.</p>
+  `);
+  const status=document.getElementById('cobroCompartirEstado');
+  if(!qr.src) {status.textContent='No hay una foto QR válida.';return;}
+  const img=document.getElementById('cobroFoto');
+  img.addEventListener('error',()=>{if(token===cobroToken&&document.getElementById('cobroCompartirEstado'))document.getElementById('cobroCompartirEstado').textContent='No se pudo mostrar la foto. Compruebe la imagen configurada.';});
+  (async()=>{
+    try {
+      const res=await fetch(qr.src);
+      if(!res.ok) throw new Error('No se pudo abrir QR');
+      const blob=await res.blob();
+      if(!['image/png','image/jpeg','image/webp'].includes(blob.type)) throw new Error('No es una imagen válida');
+      const ext={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[blob.type];
+      if(token!==cobroToken || !document.getElementById('btnCompartirFotoQR'))return;
+      cobroQRArchivo=new File([blob],'Pago-Movil-QR.'+ext,{type:blob.type});
+      document.getElementById('btnCompartirFotoQR').disabled=false;
+      status.textContent='Foto lista. Compartir abre el menú del teléfono; elija WhatsApp y el chat correcto.';
+    }catch(_){
+      if(token===cobroToken&&document.getElementById('cobroCompartirEstado')) status.textContent='No se pudo preparar la foto para compartir. Mantén pulsada la imagen para guardarla o comprueba el archivo QR.';
+    }
+  })();
+}
+async function compartirCobroFoto() {
+  if(!cobroVista || !cobroQRArchivo) return;
+  const datos={text:cobroVista.msg,files:[cobroQRArchivo]};
+  try {
+    if(!navigator.share || !navigator.canShare?.(datos)) return showToast('Este navegador no comparte fotos y texto juntos. Guarda la foto y abre WhatsApp.',true);
+    await navigator.share(datos);
+    showToast('Comprueba que WhatsApp muestre el texto y la foto antes de enviar.');
+  }catch(err){if(err.name!=='AbortError')showToast('No se pudo compartir. Guarda la foto y adjúntala al chat.',true);}
+}
+function abrirWhatsAppCliente() {
+  if(!cobroVista)return;
+  window.open(`https://wa.me/${cobroVista.phone}?text=${encodeURIComponent(cobroVista.msg)}`,'_blank','noopener');
+}
+function descargarFotoCobro() {
+  if(!cobroVista?.qr?.src)return showToast('No hay foto QR configurada.',true);
+  if(!cobroQRArchivo)return showToast('Mantén pulsada la foto para guardar la imagen.',true);
+  const url=URL.createObjectURL(cobroQRArchivo);
+  const a=document.createElement('a');a.href=url;a.download=cobroQRArchivo.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 
 // -------------------- DASHBOARD COBRADOR --------------------
@@ -2086,6 +2307,10 @@ function openOperacionModal(clienteId) {
           <option value="empresa">Depositado directo a cuenta de la Empresa (Máster)</option>
         </select>
       </div>
+      <div class="form-group">
+        <label class="form-label">Referencia / comprobante del abono (opcional)</label>
+        <input id="opReferencia" class="input" maxlength="60" placeholder="N.º de operación o referencia" />
+      </div>
       <div style="background:#091510; border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:12px; display:flex; justify-content:space-between; font-size:12.5px;">
         <span style="color:var(--muted);">Nuevo Saldo Pendiente:</span>
         <strong id="opNuevoSaldoPreview" style="color:var(--amber);">${fmtUsd(saldoActual)}</strong>
@@ -2123,10 +2348,11 @@ function recalcNuevoSaldoPreview() {
   el.textContent = `${fmtUsd(nuevo)} (${fmtBs(nuevo)})`;
 }
 
+let operacionGuardando=false;
 async function procesarOperacion(e, clienteId) {
   e.preventDefault();
   const cli = state.clientes.find(c => String(c.id) === String(clienteId));
-  if (!cli) return;
+  if (!cli || operacionGuardando) return;
 
   const sel = document.getElementById('opProdId');
   const prodId = sel.value;
@@ -2136,54 +2362,71 @@ async function procesarOperacion(e, clienteId) {
   const cobrado = parseFloat(document.getElementById('opMontoCobrado').value || '0');
   const metodo = document.getElementById('opMetodo').value;
   const destino = document.getElementById('opDestinoDinero').value;
+  const referencia=(document.getElementById('opReferencia')?.value || '').trim();
+  if (![cant,venta,cobrado].every(n=>Number.isFinite(n)&&n>=0)) return showToast('Revisa los importes ingresados.',true);
+  if (venta===0 && cobrado===0 && !(prodId&&cant>0)) return showToast('Indica la venta o el abono que deseas guardar.',true);
 
   const actorNombre = state.role === 'cobrador' ? state.cobrador.nombre : 'Máster';
-  const actorId = state.role === 'cobrador' ? (state.cobrador.urId || state.cobrador.id) : null;
+  const actorRaw = state.role === 'cobrador' ? (state.cobrador.urId || state.cobrador.id) : null;
+  const actorId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(actorRaw||''))?actorRaw:null;
 
   const saldoPrevio = getClienteSaldo(cli);
+  // El sistema anterior no admite saldos negativos: evita recortar un cobro mayor al total.
+  if (Math.round(cobrado*100)>Math.round((saldoPrevio+venta)*100))
+    return showToast('El abono supera la deuda y la venta. Revisa el monto; este sistema no registra saldos a favor.',true);
   const nuevoSaldo = Math.max(0, +(saldoPrevio + venta - cobrado).toFixed(2));
-
-  const notasLimpias = String(cli.notas || '').replace(/\[SALDO:[^\]]+\]/gi, '').trim();
-  const nuevasNotas = `${notasLimpias} [SALDO:${nuevoSaldo.toFixed(2)}]`.trim();
-
-  cli.saldo_pendiente = nuevoSaldo;
-  cli.notas = nuevasNotas;
-
-  await safeUpdate('clientes', cli.id, {
-    saldo_pendiente: nuevoSaldo,
-    notas: nuevasNotas
-  });
-
-  if (cobrado > 0) {
-    const tagDestino = destino === 'empresa' ? '[DIRECTO_EMPRESA]' : '[EN_MANO]';
-    const pagoObj = {
-      cliente_id: cli.id,
-      usuario_id: actorId,
-      monto_usd: cobrado,
-      monto: cobrado,
-      monto_bs: +(cobrado * state.bcvRate).toFixed(2),
-      tasa_bcv: state.bcvRate,
-      metodo_pago: `${metodo} • ${actorNombre}`,
-      notas: `${tagDestino} Cobrado por ${actorNombre}`,
-      created_at: new Date().toISOString()
-    };
-    state.pagos.unshift(pagoObj);
-    await safeInsert('pagos', pagoObj);
+  if(!confirm(`Cliente: ${getCliName(cli)}\nSaldo antes: ${fmtUsd(saldoPrevio)}\nVenta nueva: ${fmtUsd(venta)}\nAbono: ${fmtUsd(cobrado)}\nSaldo después: ${fmtUsd(nuevoSaldo)}\n\n¿Confirmas la operación?`)) return;
+  const boton=e.target.querySelector('button[type="submit"]');
+  operacionGuardando=true;if(boton)boton.disabled=true;
+  let errores=[],pendiente=false;
+  try {
+  // Si hay conexión comprueba que otro cobrador no haya cambiado el saldo desde que se abrió la ficha.
+  let baseCli=cli, saldoGuard=null;
+  const colaCliente=getOfflineQueue().some(item=>item.table==='clientes'&&String(item.recordId)===String(cli.id));
+  if(sb && navigator.onLine && !String(cli.id).startsWith('local_') && !colaCliente) {
+    const fresco=await sb.from('clientes').select('*').eq('id',cli.id).maybeSingle();
+    if(fresco.error || !fresco.data){showToast('No fue posible verificar el saldo en Supabase. No se guardó la operación.',true);return;}
+    if(Math.round(getClienteSaldo(fresco.data)*100)!==Math.round(saldoPrevio*100)) {
+      closeModal();await loadAllData(true);showToast('El saldo cambió en otro dispositivo. Revisa el historial antes de cobrar de nuevo.',true);return;
+    }
+    baseCli=fresco.data;saldoGuard=fresco.data;
+  }
+  const auditoria=histNuevoRegistro('operacion',saldoPrevio,nuevoSaldo,venta,cobrado,metodo,referencia);
+  const nuevasNotas=histNotasCliente(baseCli,nuevoSaldo,auditoria);
+  const resSaldo=await safeUpdate('clientes',cli.id,{saldo_pendiente:nuevoSaldo,notas:nuevasNotas},saldoGuard);
+  if(resSaldo.error || (!resSaldo.offline && (!resSaldo.data?.length || Math.round(getClienteSaldo(resSaldo.data[0])*100)!==Math.round(nuevoSaldo*100)))) {
+    closeModal();if(sb&&navigator.onLine)await loadAllData(true);
+    return showToast('No se confirmó el saldo. Revisa la ficha antes de repetir; no se envió recibo.',true);
+  }
+  pendiente=!!resSaldo.offline;
+  if(!resSaldo.offline && !histCambios(resSaldo.data[0]).some(m=>m.id===auditoria.id)) errores.push('registro del cambio de saldo');
+  cli.saldo_pendiente=nuevoSaldo;cli.notas=nuevasNotas;
+  saveOfflineSnapshot();
+  async function comprobar(res, etiqueta) {
+    if(res.error) errores.push(etiqueta);
+    if(res.offline) pendiente=true;
+    return res;
   }
 
+  let pedidoId=null;
   if (venta > 0) {
     const visitaObj = {
-      cliente_id: cli.id,
-      usuario_id: actorId,
-      total_usd: venta,
-      monto_total: venta,
-      estado: cobrado >= venta ? 'Pagado' : 'Pendiente',
-      resultado: 'Venta',
-      notas: `Despachado por ${actorNombre}`,
-      created_at: new Date().toISOString()
+      id:auditoria.id, cliente_id:cli.id, ruta_id:cli.ruta_id||null, usuario_id:actorId,
+      fecha_visita:auditoria.fecha,tipo_gestion:'Venta',monto_total_usd:venta,
+      observaciones:'Despachado por '+actorNombre+' • Operación '+auditoria.id
     };
-    state.visitas.unshift(visitaObj);
-    await safeInsert('visitas_pedidos', visitaObj);
+    const resVenta=await comprobar(await safeInsert('visitas_pedidos',visitaObj),'registro de la venta');
+    if(!resVenta.error){pedidoId=auditoria.id;state.visitas.unshift(resVenta.data?.[0]||visitaObj);}
+  }
+  if (cobrado > 0) {
+    const pagoObj={
+      id:auditoria.id,cliente_id:cli.id,pedido_id:pedidoId,usuario_id:actorId,
+      fecha_pago:auditoria.fecha,created_at:auditoria.fecha.slice(0,23),
+      monto_usd:cobrado,monto_bs:+(cobrado*state.bcvRate).toFixed(2),tasa_bcv:state.bcvRate,
+      metodo_pago:metodo,referencia:referencia||null,cobrado_por_master:destino==='empresa'||state.role==='master'
+    };
+    const resPago=await comprobar(await safeInsert('pagos',pagoObj),'historial de pago');
+    if(!resPago.error){state.pagos.unshift(resPago.data?.[0]||pagoObj);}
   }
 
   if (prodId && cant > 0) {
@@ -2196,36 +2439,31 @@ async function procesarOperacion(e, clienteId) {
       if (asig) {
         const nuevaCant = Math.max(0, +(getAsigQty(asig) - cant).toFixed(2));
         asig.cantidad = nuevaCant;
-        await safeUpdate('inventario_asignado', asig.id, { cantidad: nuevaCant });
+        await comprobar(await safeUpdate('inventario_asignado', asig.id, { cantidad: nuevaCant }),'inventario asignado');
       }
     } else if (prod) {
       const actual = getProdStock(prod);
       const nuevoStock = Math.max(0, +(actual - cant).toFixed(2));
       prod.stock_base = nuevoStock;
       prod.stock_actual = nuevoStock;
-      await safeUpdate(state.invTableName, prod.id, { stock_base: nuevoStock, stock_actual: nuevoStock });
+      await comprobar(await safeUpdate(state.invTableName, prod.id, { stock_base: nuevoStock, stock_actual: nuevoStock }),'inventario');
     }
   }
 
-  await safeInsert('movimientos_inventario', {
-    producto_id: prodId || (state.inventarioBase[0]?.id || null),
-    tipo_movimiento: 'OP_LOG|' + JSON.stringify({
-      cobrador: actorNombre,
-      cliente: getCliName(cli),
-      venta,
-      cobrado,
-      destino,
-      nuevoSaldo
-    }),
-    cantidad: cant || 1,
-    usuario_id: null
-  });
+  const auditPayload=histMovimientoPayload(cli,auditoria,actorId,prodId,cant);
+  const resAudit=await comprobar(await safeInsert('movimientos_inventario',auditPayload),'registro del motivo y saldos');
+  if(!resAudit.error)state.movimientos.unshift(resAudit.data?.[0]||auditPayload);
 
   saveOfflineSnapshot();
   closeModal();
 
+  if(errores.length){
+    if(navigator.onLine&&sb)await loadAllData(true);else renderAll();
+    alert('ATENCIÓN: una parte de la operación no se confirmó ('+errores.join(', ')+'). El saldo pudo haberse actualizado. Consulta Historial de cobros antes de repetirla. No se envió recibo.');
+    return;
+  }
   const phone = formatPhoneVE(cli.telefono);
-  if (phone) {
+  if (phone && !pendiente) {
     const tasa = state.bcvRate;
     const msg = `✅ *RECIBO DE OPERACIÓN - CONTROL RUTAS*
 
@@ -2233,6 +2471,8 @@ async function procesarOperacion(e, clienteId) {
       `Comercio: *${getCliName(cli)}*
 ` +
       `Detalle: ${prodId && cant > 0 ? `${cant}x ${prodNombre} (${fmtUsd(venta)})` : 'Abono a saldo'}
+` +
+      `Saldo anterior: *${fmtUsd(saldoPrevio)}*
 ` +
       `Abono Recibido: *${fmtUsd(cobrado)}* (${metodo})
 ` +
@@ -2248,7 +2488,12 @@ async function procesarOperacion(e, clienteId) {
 
   if (navigator.onLine && sb) await loadAllData(true);
   else renderAll();
-  showToast(`Operación guardada. Nuevo saldo: ${fmtUsd(nuevoSaldo)}`);
+  showToast(pendiente?`Operación guardada en el dispositivo, pendiente de sincronizar. Saldo: ${fmtUsd(nuevoSaldo)}`:`Operación guardada. Nuevo saldo: ${fmtUsd(nuevoSaldo)}`);
+  } catch(err) {
+    closeModal();
+    showToast('No se pudo confirmar toda la operación. Revisa el historial antes de repetirla.',true);
+    if(navigator.onLine&&sb)await loadAllData(true);else renderAll();
+  } finally {operacionGuardando=false;if(boton)boton.disabled=false;}
 }
 
 // -------------------- CRUD PRODUCTOS E INVENTARIO --------------------
@@ -2540,6 +2785,10 @@ function openEditarClienteModal(clienteId) {
         </div>
       </div>
       <div class="form-group">
+        <label class="form-label">Motivo de la corrección (obligatorio si cambia el saldo)</label>
+        <input id="editCliMotivoSaldo" class="input" maxlength="180" placeholder="Ej. Saldo corregido al verificar comprobante" />
+      </div>
+      <div class="form-group">
         <label class="form-label">Dirección / Zona</label>
         <input id="editCliDireccion" class="input" value="${c.direccion || ''}" />
       </div>
@@ -2551,6 +2800,7 @@ function openEditarClienteModal(clienteId) {
 async function actualizarCliente(e, id) {
   e.preventDefault();
   const c = state.clientes.find(x => String(x.id) === String(id));
+  if(!c)return;
   const nombre_comercio = document.getElementById('editCliComercio').value.trim();
   const persona_contacto = document.getElementById('editCliContacto').value.trim() || null;
   const documento_rif = document.getElementById('editCliRif').value.trim() || null;
@@ -2560,38 +2810,49 @@ async function actualizarCliente(e, id) {
   const saldo = parseFloat(document.getElementById('editCliSaldo').value || '0');
   const direccion = document.getElementById('editCliDireccion').value.trim() || null;
 
-  const notasLimpias = getCleanNotas(c?.notas);
-  const nuevasNotas = `${notasLimpias} [SALDO:${saldo.toFixed(2)}]`.trim();
-
-  if (c) {
-    c.nombre_comercio = nombre_comercio;
-    c.persona_contacto = persona_contacto;
-    c.documento_rif = documento_rif;
-    c.telefono = telefono;
-    c.ruta_id = ruta_id;
-    c.tipo_cliente = tipo_cliente;
-    c.direccion = direccion;
-    c.saldo_pendiente = saldo;
-    c.notas = nuevasNotas;
-    saveOfflineSnapshot();
+  if(!Number.isFinite(saldo)||saldo<0)return showToast('Saldo no válido.',true);
+  let base=c,saldoGuard=null;
+  const antes=getClienteSaldo(c);
+  if(sb&&navigator.onLine&&!String(id).startsWith('local_')&&!getOfflineQueue().some(q=>q.table==='clientes'&&String(q.recordId)===String(id))){
+    const fresco=await sb.from('clientes').select('*').eq('id',id).maybeSingle();
+    if(fresco.error||!fresco.data)return showToast('No se pudo verificar el saldo; no se modificó la ficha.',true);
+    if(Math.round(getClienteSaldo(fresco.data)*100)!==Math.round(antes*100)){closeModal();await loadAllData(true);return showToast('El saldo cambió. Consulta el historial antes de editar.',true);}
+    base=fresco.data;saldoGuard=fresco.data;
   }
-
-  await safeUpdate('clientes', id, {
-    nombre_comercio,
-    persona_contacto,
-    documento_rif,
-    telefono,
-    ruta_id,
-    tipo_cliente,
-    direccion,
-    saldo_pendiente: saldo,
-    notas: nuevasNotas
-  });
+  const motivo=(document.getElementById('editCliMotivoSaldo')?.value||'').trim();
+  const cambio=Math.round(antes*100)!==Math.round(saldo*100);
+  if(cambio&&!motivo)return showToast('Indica por qué estás cambiando el saldo del cliente.',true);
+  if(cambio&&!confirm(`¿Cambiar el saldo de ${fmtUsd(antes)} a ${fmtUsd(saldo)}?\nMotivo: ${motivo}`))return;
+  const auditoria=cambio?histNuevoRegistro('ajuste',antes,saldo,0,0,'','',motivo):null;
+  const nuevasNotas=histNotasCliente(base,saldo,auditoria);
+  const btn=e.target.querySelector('button[type="submit"]');
+  if(btn?.disabled)return;
+  if(btn)btn.disabled=true;
+  const payload={nombre_comercio,persona_contacto,documento_rif,telefono,ruta_id,tipo_cliente,direccion,saldo_pendiente:saldo,notas:nuevasNotas};
+  let res;
+  try {
+    res=await safeUpdate('clientes',id,payload,saldoGuard);
+    if(res.error || (!res.offline&&!res.data?.length))return showToast('No se confirmó la actualización; verifica la ficha.',true);
+    if(cambio && !res.offline && (Math.round(getClienteSaldo(res.data[0])*100)!==Math.round(saldo*100)||!histCambios(res.data[0]).some(m=>m.id===auditoria.id))) {
+      closeModal();await loadAllData(true);return showToast('El cambio de saldo no quedó confirmado. Revisa el historial antes de repetirlo.',true);
+    }
+    Object.assign(c,payload);saveOfflineSnapshot();
+    if(auditoria){
+      const actorRaw=state.role==='cobrador'?(state.cobrador?.urId||state.cobrador?.id):null;
+      const actorId=/^[0-9a-f-]{36}$/i.test(String(actorRaw||''))?actorRaw:null;
+      const registro=histMovimientoPayload(c,auditoria,actorId,null,1);
+      const resAudit=await safeInsert('movimientos_inventario',registro);
+      if(resAudit.error){closeModal();await loadAllData(true);return showToast('Saldo modificado; el registro adicional no se confirmó. Motivo conservado en la ficha del cliente.',true);}
+      if(resAudit.offline)res.offline=true;
+      state.movimientos.unshift(resAudit.data?.[0]||registro);saveOfflineSnapshot();
+    }
+  }catch(_){return showToast('No se confirmó la actualización; verifica la ficha.',true);}
+  finally {if(btn)btn.disabled=false;}
 
   closeModal();
   if (navigator.onLine && sb) await loadAllData(true);
   else renderAll();
-  showToast('Ficha de cliente unificada al 100%');
+  showToast(res?.offline?'Ficha guardada en el dispositivo; pendiente de sincronizar.':'Ficha de cliente actualizada');
 }
 
 async function eliminarCliente(id) {
