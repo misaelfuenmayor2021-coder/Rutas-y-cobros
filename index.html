@@ -191,7 +191,7 @@
     <div class="brand">
       <div class="brand-icon">CR</div>
       <div>
-        <div class="brand-title">Control Rutas <span style="font-size:10px;color:var(--muted);">v10.5</span> <span id="topRoleBadge" class="badge-role">ACCESO</span></div>
+        <div class="brand-title">Control Rutas <span style="font-size:10px;color:var(--muted);">v10.6</span> <span id="topRoleBadge" class="badge-role">ACCESO</span></div>
         <div class="brand-sub"><span id="syncDot" class="sync-dot"></span><span id="topUserSub">Sincronización en vivo</span></div>
       </div>
     </div>
@@ -2148,6 +2148,29 @@ function componerMensajeCobro(snap,tasa,recibo=null) {
   return [encabezado.trim(),textoSaldoActual(snap,tasa)+nota,textoPagosRecientes(snap),datosCobroParaMensaje(snap.config),
     'Por favor, envíenos su comprobante por esta vía. ¡Muchas gracias!'].join('\n\n');
 }
+// Click-to-chat de WhatsApp: utiliza solo el teléfono de la ficha que se está consultando.
+function telefonoWhatsAppCuenta(raw) {
+  const text=String(raw||'').trim();
+  if(!/^\+?[0-9\s().-]+$/.test(text))return '';
+  let n=text.replace(/\D/g,'');
+  const internacional=text.startsWith('+')||n.startsWith('00');
+  if(n.startsWith('00'))n=n.slice(2);
+  if(!internacional){
+    if(/^0\d{10}$/.test(n))n='58'+n.slice(1);
+    else if(/^\d{10}$/.test(n))n='58'+n;
+    else if(!/^58\d{10}$/.test(n))return '';
+  }
+  if(!/^[1-9]\d{6,14}$/.test(n)||n.startsWith('58')&&n.length!==12)return '';
+  return n;
+}
+function linkWhatsAppCuenta(phone,msg) {
+  return 'https://wa.me/'+phone+'?text='+encodeURIComponent(msg);
+}
+function nombreArchivoCuenta(vista) {
+  const nombre=String(vista.nombre||'cliente').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^A-Za-z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,50)||'cliente';
+  return (vista.recibo?'Recibo':'Estado-de-cuenta')+'-'+nombre+'-'+vista.phone.slice(-4)+'-'+Date.now()+'.png';
+}
 let cobroVista=null,cobroQRArchivo=null,cobroToken=0,cobroURLImagen=null;
 function cobroVisible(token) {
   return token===cobroToken&&!!document.getElementById('cobroCompartirEstado')&&!document.getElementById('modalBackdrop')?.classList.contains('hidden');
@@ -2168,11 +2191,11 @@ async function prepararEnvioCliente(cliente,recibo=null) {
     '<div id="cobroContenido"></div>');
   const snap=await consultarCuentaParaEnviar(cliente);
   if(!cobroVisible(token))return;
-  const phone=formatPhoneVE(snap.cliente.telefono);
-  if(!phone){document.getElementById('cobroCompartirEstado').textContent='Este cliente no tiene teléfono registrado. Edite su ficha antes de enviar.';return;}
+  const phone=telefonoWhatsAppCuenta(snap.cliente.telefono);
+  if(!phone){document.getElementById('cobroCompartirEstado').textContent='El teléfono de este cliente no es válido o no está registrado. Edite su ficha antes de enviar.';return;}
   const msg=componerMensajeCobro(snap,Number(state.bcvRate),recibo);
   const qr=qrCobroActual();
-  cobroVista={phone,msg,qr,token,nombre:getCliContact(snap.cliente)||getCliName(snap.cliente),recibo:!!recibo};
+  cobroVista={phone,msg,qr,token,link:linkWhatsAppCuenta(phone,msg),nombre:getCliContact(snap.cliente)||getCliName(snap.cliente),recibo:!!recibo};
   document.getElementById('cobroContenido').innerHTML=`
     <div class="hist-card" style="margin-top:5px;">
       <p style="color:var(--muted)">Para: <strong>${histEsc(cobroVista.nombre)}</strong> · +${histEsc(phone)}</p>
@@ -2180,21 +2203,22 @@ async function prepararEnvioCliente(cliente,recibo=null) {
       <p>${snap.saldoVerificado?'Saldo actual confirmado en Supabase':'Saldo local sin verificar'} · ${snap.pagos.length} pago(s) incluido(s)</p>
       ${snap.pendientes?'<p style="color:var(--amber)">Hay operaciones pendientes de sincronizar.</p>':''}
     </div>
-    <button id="btnCompartirFotoQR" class="btn btn-whatsapp btn-block" onclick="compartirCobroFoto()" disabled>📲 Compartir imagen completa + texto</button>
-    <p id="cobroInstrucciones" style="font-size:12px;color:var(--muted);line-height:1.45;margin:7px 0 10px">La imagen incluye el QR, los datos de pago, el saldo y los últimos pagos. Elige el chat indicado en WhatsApp.</p>
+    <a id="btnWhatsAppCliente" class="btn btn-whatsapp btn-block" style="text-decoration:none;" href="${histEsc(cobroVista.link)}" target="_blank" rel="noopener" onclick="guardarImagenAntesDelChat(event)">📲 Abrir WhatsApp del cliente</a>
+    <p id="cobroInstrucciones" style="font-size:12px;color:var(--muted);line-height:1.45;margin:7px 0 10px">El botón verde abre directamente el número de la ficha con el mensaje listo. Adjunta la imagen desde Descargas en ese mismo chat.</p>
     <label class="form-label" for="cobroMensajeTexto">Texto que recibe el cliente</label>
     <textarea id="cobroMensajeTexto" class="textarea" readonly>${histEsc(msg)}</textarea>
     <img id="cobroFoto" class="qr-cobro-img" alt="Vista previa de la imagen que incluye el QR y los datos de pago" src="${histEsc(qr.src)}">
     <button id="btnGuardarCobro" class="btn btn-sm btn-blue btn-block" onclick="descargarFotoCobro()" disabled>⬇ Guardar imagen completa</button>
     <div class="row-2" style="margin-top:8px;">
       <button class="btn btn-sm" onclick="copiarMensajeCobro()">Copiar mensaje</button>
-      <button class="btn btn-sm" onclick="abrirWhatsAppCliente()">Abrir chat (solo texto)</button>
+      <button class="btn btn-sm" onclick="abrirWhatsAppCliente()">Abrir mismo chat (solo texto)</button>
     </div>
-    <p style="font-size:12px;color:var(--muted);margin-top:8px;">Si no se puede compartir la imagen directamente, guárdala, abre el chat y adjúntala desde la galería. El botón «Abrir chat» por sí solo no adjunta fotos.</p>`;
+    <button id="btnCompartirFotoQR" class="btn btn-sm btn-block" style="margin-top:8px;" onclick="compartirCobroFoto()" disabled>Otra opción: compartir imagen (elige contacto)</button>
+    <p style="font-size:12px;color:var(--muted);margin-top:8px;">WhatsApp permite abrir el chat exacto con texto. Para adjuntar la foto, usa el clip y busca la imagen guardada; el envío se confirma dentro de ese mismo chat.</p>`;
   const status=document.getElementById('cobroCompartirEstado');
   status.textContent=(snap.saldoVerificado&&snap.pagosVerificados?'Cuenta consultada en Supabase.':'Atención: saldo o historial local sin verificar; revisa antes de enviar.')+' Preparando la imagen completa...';
   try {
-    const archivo=await crearImagenCobroCompleta(msg,qr.src,recibo?'Recibo-Control-Rutas.png':'Estado-de-cuenta-Control-Rutas.png');
+    const archivo=await crearImagenCobroCompleta(msg,qr.src,nombreArchivoCuenta(cobroVista));
     if(!cobroVisible(token))return;
     cobroQRArchivo=archivo;
     cobroURLImagen=URL.createObjectURL(archivo);
@@ -2202,8 +2226,10 @@ async function prepararEnvioCliente(cliente,recibo=null) {
     document.getElementById('btnGuardarCobro').disabled=false;
     const disponible=!!navigator.share&&!!navigator.canShare&&navigator.canShare({files:[archivo]});
     document.getElementById('btnCompartirFotoQR').disabled=!disponible;
+    document.getElementById('btnWhatsAppCliente').textContent='📲 Guardar imagen y abrir WhatsApp del cliente';
     status.textContent=(snap.saldoVerificado&&snap.pagosVerificados?'Cuenta consultada en Supabase.':'Datos locales sin verificar; confirma antes de cobrar.')+
-      (disponible?' Imagen completa lista para compartir.':' Guarda la imagen y adjúntala en el chat: este navegador no permite compartir archivos directamente.');
+      ' Imagen completa lista. El botón verde prepara la descarga y abre el número exacto con el mensaje.';
+    document.getElementById('cobroInstrucciones').textContent='Pulsa el botón verde: guarda la foto y abre el chat de '+cobroVista.nombre+'. Adjunta la imagen desde Descargas con el clip de WhatsApp; no necesitas buscar el número.';
   }catch(_){
     if(cobroVisible(token)){
       status.textContent='No se pudo crear la imagen completa. Guarda la foto original manteniéndola pulsada y envía el texto desde el chat.';
@@ -2265,8 +2291,17 @@ async function compartirCobroFoto() {
     showToast('Verifica que seleccionaste a '+cobroVista.nombre+' y que aparece la imagen antes de enviarla.');
   }catch(err){if(err.name!=='AbortError')showToast('Guarda la imagen y adjúntala al chat indicado.',true);}
 }
+// El enlace HTML del botón verde siempre es wa.me/<número>, no el selector de chats.
+// Se intenta guardar el archivo antes de abrir el enlace (el usuario lo adjunta dentro del chat).
+function guardarImagenAntesDelChat(event) {
+  if(!cobroVista||!cobroVisible(cobroVista.token)){event?.preventDefault();return;}
+  if(cobroQRArchivo) {
+    try {descargarFotoCobro();} catch(_){showToast('Puedes volver y guardar la imagen con el botón de descarga.',true);}
+  }
+  // No se cancela la navegación: el href abre el número exacto, incluso si falla la descarga.
+}
 function abrirWhatsAppCliente() {
-  if(cobroVista&&cobroVisible(cobroVista.token))window.open('https://wa.me/'+cobroVista.phone+'?text='+encodeURIComponent(cobroVista.msg),'_blank','noopener');
+  if(cobroVista&&cobroVisible(cobroVista.token))window.open(cobroVista.link,'_blank','noopener');
 }
 async function copiarMensajeCobro() {
   if(!cobroVista||!cobroVisible(cobroVista.token))return;
