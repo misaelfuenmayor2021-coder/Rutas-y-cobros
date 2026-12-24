@@ -181,7 +181,7 @@
     .hist-card .hist-saldos strong { display:block; font-size:15px; }
     .hist-section { margin-top:16px; font-size:14px; }
     .qr-cobro-img { display:block; width:100%; max-width:420px; height:auto; margin:12px auto; border-radius:10px; background:white; }
-    #cobroMensajeTexto { min-height:240px; resize:vertical; }
+    #cobroMensajeTexto { min-height:260px; resize:vertical; line-height:1.5; }
   </style>
 </head>
 <body>
@@ -191,7 +191,7 @@
     <div class="brand">
       <div class="brand-icon">CR</div>
       <div>
-        <div class="brand-title">Control Rutas <span id="topRoleBadge" class="badge-role">v10.3</span></div>
+        <div class="brand-title">Control Rutas <span style="font-size:10px;color:var(--muted);">v10.4</span> <span id="topRoleBadge" class="badge-role">ACCESO</span></div>
         <div class="brand-sub"><span id="syncDot" class="sync-dot"></span><span id="topUserSub">Sincronización en vivo</span></div>
       </div>
     </div>
@@ -403,14 +403,19 @@
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Cuentas Bancarias, Pago Móvil y Binance (Se envían al cliente por WhatsApp)</label>
-            <textarea id="cfgDatosBancarios" rows="4" class="textarea" placeholder="Banco de Venezuela / Banesco, Pago Móvil, Cédula/RIF, Binance Pay..."></textarea>
+            <label class="form-label">Cuentas bancarias, Binance y otros métodos (se envían por WhatsApp)</label>
+            <textarea id="cfgDatosBancarios" rows="4" class="textarea" placeholder="Cuenta bancaria, Binance Pay..."></textarea>
           </div>
           <div class="form-group">
-            <label class="form-label">URL Imagen Código QR de Pago (Opcional)</label>
-            <input id="cfgUrlQr" type="url" class="input" placeholder="https://..." />
+            <label class="form-label">Enlace de pago con tarjeta (Stripe · opcional)</label>
+            <input id="cfgStripeLink" type="url" class="input" placeholder="https://buy.stripe.com/..." />
+            <p style="font-size:11px;color:var(--muted);margin-top:4px;">Stripe es un servicio de cobro con tarjeta; requiere tu propia cuenta y enlace de pago. Si lo dejas vacío, no se incluye en el mensaje.</p>
+          </div>
+          <div class="form-group">
+            <label class="form-label">URL anterior del QR (conservada como referencia)</label>
+            <input id="cfgUrlQr" type="url" class="input" placeholder="https://..." readonly />
             <img id="cfgFotoQR" class="qr-cobro-img" alt="Foto del QR que se adjuntará al mensaje" hidden />
-            <p style="font-size:11px;color:var(--muted);margin-top:4px;">El QR se envía como foto desde el menú de compartir. El enlace anterior no se incluirá en el mensaje.</p>
+            <p style="font-size:11px;color:var(--muted);margin-top:4px;">La foto oficial de Pago Móvil está incluida en la aplicación; los estados de cuenta y recibos la adjuntan con el saldo y los últimos tres pagos. Los datos de Pago Móvil se añaden al mensaje automáticamente.</p>
           </div>
           <button type="submit" class="btn btn-primary btn-block">Guardar Configuración de Pagos y BCV</button>
         </form>
@@ -1661,7 +1666,7 @@ async function logout() {
   document.getElementById('cobradorView').classList.add('hidden');
   document.getElementById('loginView').classList.remove('hidden');
   document.getElementById('btnLogout').classList.add('hidden');
-  document.getElementById('topRoleBadge').textContent = 'v10.2';
+  document.getElementById('topRoleBadge').textContent = 'ACCESO';
   document.getElementById('topUserSub').textContent = 'Sincronización en vivo';
 }
 
@@ -1683,10 +1688,24 @@ function switchCobradorTab(tab) {
 }
 
 // -------------------- CONFIGURACIÓN BCV & PAGOS --------------------
+// Guarda el enlace opcional dentro del campo de métodos ya existente, sin cambiar Supabase.
+function stripeEnlaceValido(raw) {
+  try { const u=new URL(String(raw||'').trim());return u.protocol==='https:'&&!u.username&&!u.password&&['buy.stripe.com','checkout.stripe.com'].includes(u.hostname)&&u.pathname.length>1; } catch(_){return false;}
+}
+function separarStripe(texto) {
+  let link='';
+  const bancos=String(texto||'').split(/\r?\n/).filter(line=>{
+    const m=line.match(/^\s*Stripe:\s*(https:\/\/\S+)\s*$/i);
+    if(m&&stripeEnlaceValido(m[1])){link=m[1];return false;}return true;
+  }).join('\n').trim();
+  return {bancos,link};
+}
 function populateConfigTabInputs() {
   if (document.getElementById('cfgTasaBcv')) document.getElementById('cfgTasaBcv').value = state.bcvRate;
   if (document.getElementById('cfgTelefonoMaster')) document.getElementById('cfgTelefonoMaster').value = state.systemConfig.telefono_master || '';
-  if (document.getElementById('cfgDatosBancarios')) document.getElementById('cfgDatosBancarios').value = state.systemConfig.datos_bancarios || '';
+  const metodos=separarStripe(state.systemConfig.datos_bancarios);
+  if (document.getElementById('cfgDatosBancarios')) document.getElementById('cfgDatosBancarios').value = metodos.bancos;
+  if (document.getElementById('cfgStripeLink')) document.getElementById('cfgStripeLink').value = metodos.link;
   if (document.getElementById('cfgUrlQr')) document.getElementById('cfgUrlQr').value = state.systemConfig.url_qr_pago || '';
   const qrImg=document.getElementById('cfgFotoQR');
   if(qrImg){const qr=qrCobroActual();qrImg.hidden=!qr.src;if(qr.src && qrImg.getAttribute('src')!==qr.src)qrImg.src=qr.src;}
@@ -1697,7 +1716,10 @@ async function saveSystemConfig(e) {
   e.preventDefault();
   const tasa = parseFloat(document.getElementById('cfgTasaBcv').value || '0') || state.bcvRate;
   const tel = document.getElementById('cfgTelefonoMaster').value.trim();
-  const bancos = document.getElementById('cfgDatosBancarios').value.trim();
+  const datosBanco = document.getElementById('cfgDatosBancarios').value.trim();
+  const stripe = document.getElementById('cfgStripeLink').value.trim();
+  if(stripe&&!stripeEnlaceValido(stripe))return showToast('Introduce tu enlace HTTPS de pago de Stripe (buy.stripe.com o checkout.stripe.com).',true);
+  const bancos=[datosBanco,stripe?'Stripe: '+stripe:''].filter(Boolean).join('\n\n');
   const qr = normalizeImageUrl(document.getElementById('cfgUrlQr').value.trim());
 
   state.bcvRate = tasa;
@@ -2050,96 +2072,211 @@ ${linkDirecto}`;
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
 }
 
-// -------------------- ENVÍO DE COBRO / CUENTAS WHATSAPP AL CLIENTE --------------------
-function qrCobroActual() {
-  const raw=normalizeImageUrl(state.systemConfig.url_qr_pago || '');
-  const anterior='https://lh3.googleusercontent.com/d/1hUAb6OJtGmvEffAXN9hQb2szd1TAj_HO';
-  if (!raw || raw.replace(/\/+$/,'')===anterior) return {src:'./pago_movil.png',original:true};
-  // Se conserva cualquier QR distinto configurado por el administrador.
-  try { const url=new URL(raw,location.href); if (url.protocol==='https:' || (url.origin===location.origin && url.protocol==='http:')) return {src:url.href,original:false}; }
-  catch (_) {}
-  return {src:'',original:false};
+// -------------------- ESTADOS DE CUENTA Y RECIBOS PARA WHATSAPP --------------------
+// Foto oficial suministrada por Misael. Nunca se sustituye por un enlace de Google.
+function qrCobroActual() { return {src:'./pago_movil.png',original:true}; }
+function datosCobroParaMensaje(config=state.systemConfig) {
+  const movil='*PAGO MÓVIL · BANESCO (0134)*\nTeléfono: 0412-3184756\nCédula: V-16246468\nTitular: MISAEL FUENMAYOR';
+  const {bancos:datosBanco,link:stripe}=separarStripe(config?.datos_bancarios);
+  const bancos=datosBanco
+    .replace(/https?:\/\/lh3\.googleusercontent\.com\/d\/1hUAb6OJtGmvEffAXN9hQb2szd1TAj_HO\/?/gi,'').trim();
+  return [movil,bancos?'*TRANSFERENCIA / OTROS MÉTODOS*\n'+bancos.replace(/\n{2,}/g,'\n'):'',stripe?'*PAGO CON TARJETA (STRIPE)*\n'+stripe:''].filter(Boolean).join('\n\n');
 }
-function datosCobroParaMensaje(qr) {
-  // Datos bancarios y Binance siguen viniendo de la configuración original de Supabase.
-  const bancos=String(state.systemConfig.datos_bancarios || '').trim();
-  if (!qr.original) return bancos || 'Solicitar datos bancarios al asesor.';
-  const movil='*Pago Móvil — Banesco (0134)*\nTeléfono: 0412-3184756\nCédula: V-16246468\nTitular: MISAEL FUENMAYOR';
-  // Si el texto ya muestra el teléfono, se evita duplicar la sección.
-  return normalizeStr(bancos).includes('pago movil') && bancos.replace(/\D/g,'').includes('04123184756') ? bancos :
-    [bancos,movil].filter(Boolean).join('\n\n');
+const COBRO_ULTIMOS_PAGOS=3;
+function pagosClienteRecientes(pagos,clienteId,pendientes=[]) {
+  const pendingIds=new Set(pendientes.map(p=>String(p.id||'')).filter(Boolean));
+  const byId=new Map();
+  for(const p of pagos || []) {
+    if(String(p.cliente_id)!==String(clienteId)||pendingIds.has(String(p.id||''))) continue;
+    if(p.monto_usd===null || p.monto_usd===undefined || !Number.isFinite(Number(p.monto_usd)) || Number(p.monto_usd)<=0) continue;
+    const id=String(p.id || [p.cliente_id,p.fecha_pago||p.created_at,p.monto_usd,p.metodo_pago].join('|'));
+    if(!byId.has(id))byId.set(id,p);
+  }
+  return [...byId.values()].sort((a,b)=>(Date.parse(b.fecha_pago||b.created_at)||0)-(Date.parse(a.fecha_pago||a.created_at)||0)||String(b.id||'').localeCompare(String(a.id||''))).slice(0,COBRO_ULTIMOS_PAGOS);
 }
-let cobroVista=null, cobroQRArchivo=null, cobroToken=0;
+function textoPagosRecientes(snapshot) {
+  const {pagos,pagosVerificados,pendientes}=snapshot;
+  let texto='*ÚLTIMOS '+(pagos.length||COBRO_ULTIMOS_PAGOS)+' '+(pagos.length===1?'PAGO':'PAGOS')+' REGISTRADOS*';
+  if(!pagosVerificados) texto+=' (copia local, sin verificar)';
+  if(pagos.length) {
+    texto+='\n'+pagos.map(p=>'• '+histFecha(p.fecha_pago||p.created_at)+' — *'+fmtUsd(Number(p.monto_usd))+'*'+(p.metodo_pago?' · '+String(p.metodo_pago):'')).join('\n');
+  } else texto+='\n'+(pagosVerificados?'No hay pagos registrados.':'No hay pagos disponibles en la copia local. Confirme el historial con el asesor.');
+  if(pendientes)texto+='\nHay operaciones pendientes de sincronización; no se incluyen como pagos confirmados.';
+  return texto;
+}
+async function consultarCuentaParaEnviar(cliente) {
+  const id=String(cliente.id);
+  const cola=getOfflineQueue();
+  const pagosPendientes=cola.filter(q=>q.action==='insert'&&q.table==='pagos'&&String(q.payload?.cliente_id)===id).map(q=>q.payload);
+  const saldoPendienteSync=cola.some(q=>q.table==='clientes'&&String(q.recordId||q.payload?.id)===id);
+  const snap={cliente,saldo:getClienteSaldo(cliente),pagos:pagosClienteRecientes(state.pagos,id,pagosPendientes),pagosVerificados:false,saldoVerificado:false,
+    pendientes:saldoPendienteSync||pagosPendientes.length>0,config:state.systemConfig};
+  if(!sb||!navigator.onLine||id.startsWith('local_'))return snap;
+  // Solo lecturas por cliente. No modifica saldos ni registra cobros al preparar el mensaje.
+  const consultar=async()=>{
+    const [rCli,rPagos,rConfig]=await Promise.allSettled([
+      sb.from('clientes').select('*').eq('id',cliente.id).maybeSingle(),
+      sb.from('pagos').select('id,cliente_id,fecha_pago,created_at,monto_usd,metodo_pago').eq('cliente_id',cliente.id)
+        .order('fecha_pago',{ascending:false,nullsFirst:false}).order('id',{ascending:false}).limit(COBRO_ULTIMOS_PAGOS+pagosPendientes.length),
+      sb.from('configuracion_sistema').select('datos_bancarios,url_qr_pago').limit(1).maybeSingle()
+    ]);
+    const c=rCli.status==='fulfilled'?rCli.value:null, p=rPagos.status==='fulfilled'?rPagos.value:null, cfg=rConfig.status==='fulfilled'?rConfig.value:null;
+    if(c&&!c.error&&c.data&&String(c.data.id)===id&&!saldoPendienteSync) {snap.cliente=c.data;snap.saldo=getClienteSaldo(c.data);snap.saldoVerificado=true;}
+    if(p&&!p.error&&Array.isArray(p.data)){snap.pagos=pagosClienteRecientes(p.data,id,pagosPendientes);snap.pagosVerificados=true;}
+    if(cfg&&!cfg.error&&cfg.data)snap.config={...state.systemConfig,...cfg.data};
+    return snap;
+  };
+  // Evita bloquear la pantalla ante una red lenta. Se marca cualquier copia local como no verificada.
+  let timer;
+  try {return await Promise.race([consultar(),new Promise(resolve=>{timer=setTimeout(()=>resolve({...snap}),9000);})]);}
+  catch(_){return snap;}
+  finally{clearTimeout(timer);}
+}
+function textoSaldoActual(snapshot,tasa) {
+  const {saldo,saldoVerificado}=snapshot;
+  const titulo=saldoVerificado?'Saldo actual':'Saldo según copia local (sin verificar)';
+  const equivalente=saldo>0&&Number.isFinite(tasa)&&tasa>0?' (Bs. '+(saldo*tasa).toFixed(2)+' a tasa BCV referencial)':'';
+  return '*'+titulo+': '+fmtUsd(saldo)+'*'+equivalente+(saldo===0?' — al día.':'.');
+}
+function componerMensajeCobro(snap,tasa,recibo=null) {
+  const c=snap.cliente;
+  const encabezado=recibo?'✅ *RECIBO DE OPERACIÓN — CONTROL RUTAS*\nComercio: *'+getCliName(c)+'*\n'+
+    'Detalle: '+recibo.detalle+'\nSaldo anterior: *'+fmtUsd(recibo.antes)+'*\nVenta: '+fmtUsd(recibo.venta)+'\nAbono recibido: *'+fmtUsd(recibo.cobrado)+'*'+(recibo.cobrado>0?' ('+recibo.metodo+')':'')+
+    (recibo.referencia?'\nReferencia: '+recibo.referencia:'')+'\nSaldo después de esta operación: *'+fmtUsd(recibo.despues)+'*\n':
+    'Estimado cliente *'+(getCliContact(c)||getCliName(c))+'*,\nLe compartimos su estado de cuenta actualizado.\n';
+  const nota=Number.isFinite(tasa)&&tasa>0&&snap.saldo>0?'\nTasa BCV de referencia: Bs. '+tasa.toFixed(2)+'. Confirme la tasa vigente antes de pagar.':'';
+  return [encabezado.trim(),textoSaldoActual(snap,tasa)+nota,textoPagosRecientes(snap),datosCobroParaMensaje(snap.config),
+    'Por favor, envíenos su comprobante por esta vía. ¡Muchas gracias!'].join('\n\n');
+}
+let cobroVista=null,cobroQRArchivo=null,cobroToken=0,cobroURLImagen=null;
+function cobroVisible(token) {
+  return token===cobroToken&&!!document.getElementById('cobroCompartirEstado')&&!document.getElementById('modalBackdrop')?.classList.contains('hidden');
+}
+function liberarImagenCobro() {
+  if(cobroURLImagen){URL.revokeObjectURL(cobroURLImagen);cobroURLImagen=null;}
+}
 function sendWhatsAppEstadoCuenta(clienteId) {
   const c=histClientePermitido(clienteId);
-  if (!c) return;
-  const phone=formatPhoneVE(c.telefono);
-  if (!phone) return showToast('Este cliente no tiene teléfono registrado.',true);
-  const saldo=getClienteSaldo(c);
-  const tasa=state.bcvRate;
-  const qr=qrCobroActual();
-  const bancos=datosCobroParaMensaje(qr);
-  const notaBcv=tasa>0 ? `\n⚠️ _El equivalente en bolívares usa la tasa BCV de referencia del sistema (Bs. ${tasa.toFixed(2)}). Confirme la tasa vigente antes de pagar._` : '';
-  const deudaTxt=saldo>0
-    ? `Le recordamos que presenta un saldo pendiente de *${fmtUsd(saldo)}*${tasa>0?' *(Bs. '+(saldo*tasa).toFixed(2)+' a tasa BCV de referencia)*':''}.${notaBcv}\n\n`
-    : 'Su cuenta se encuentra al día. Le compartimos nuestros datos oficiales para sus próximos pedidos:\n\n';
-  // No se envía un enlace de Google Sites: la foto se adjunta mediante el menú de compartir.
-  const msg=`Estimado cliente *${getCliContact(c) || getCliName(c)}*,\n\n`+deudaTxt+
-    `💳 *Métodos de Pago Disponibles:*\n${bancos}\n\n`+
-    'Por favor, envíenos su comprobante por esta vía. ¡Muchas gracias!';
+  if(c) return prepararEnvioCliente(c);
+}
+async function prepararEnvioCliente(cliente,recibo=null) {
   const token=++cobroToken;
-  cobroVista={phone,msg,qr,token};cobroQRArchivo=null;
-  openModal(`
-    <div class="modal-head"><h3>📲 Cobro / Cuentas</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
-    <label class="form-label" for="cobroMensajeTexto">Mensaje para ${histEsc(getCliContact(c) || getCliName(c))}</label>
-    <textarea id="cobroMensajeTexto" class="textarea" readonly>${histEsc(msg)}</textarea>
-    ${qr.src?'<img id="cobroFoto" class="qr-cobro-img" alt="Foto del Código QR de Pago Móvil" src="'+histEsc(qr.src)+'">':'<p style="color:var(--muted);font-size:12px">Configura una imagen QR válida en BCV &amp; Pagos.</p>'}
-    <p id="cobroCompartirEstado" style="font-size:12px;color:var(--muted);line-height:1.5;margin:10px 0;">Preparando la foto. Selecciona el chat de este cliente al compartir.</p>
-    <button id="btnCompartirFotoQR" class="btn btn-whatsapp btn-block" onclick="compartirCobroFoto()" disabled>📲 Compartir texto + foto QR</button>
-    <div class="row-2" style="margin-top:8px;">
-      <button class="btn btn-sm" onclick="abrirWhatsAppCliente()">Abrir WhatsApp del cliente</button>
-      <button class="btn btn-sm btn-blue" onclick="descargarFotoCobro()">Guardar foto QR</button>
+  liberarImagenCobro();cobroVista=null;cobroQRArchivo=null;
+  const nombre=getCliContact(cliente)||getCliName(cliente);
+  openModal('<div class="modal-head"><h3>📲 '+(recibo?'Recibo de operación':'Estado de cuenta / Cobro')+'</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>'+
+    '<p id="cobroCompartirEstado" style="font-size:12px;color:var(--muted);line-height:1.5;">Consultando saldo y últimos tres pagos de '+histEsc(nombre)+'...</p>'+
+    '<div id="cobroContenido"></div>');
+  const snap=await consultarCuentaParaEnviar(cliente);
+  if(!cobroVisible(token))return;
+  const phone=formatPhoneVE(snap.cliente.telefono);
+  if(!phone){document.getElementById('cobroCompartirEstado').textContent='Este cliente no tiene teléfono registrado. Edite su ficha antes de enviar.';return;}
+  const msg=componerMensajeCobro(snap,Number(state.bcvRate),recibo);
+  const qr=qrCobroActual();
+  cobroVista={phone,msg,qr,token,nombre:getCliContact(snap.cliente)||getCliName(snap.cliente),recibo:!!recibo};
+  document.getElementById('cobroContenido').innerHTML=`
+    <div class="hist-card" style="margin-top:5px;">
+      <p style="color:var(--muted)">Para: <strong>${histEsc(cobroVista.nombre)}</strong> · +${histEsc(phone)}</p>
+      <strong style="font-size:24px;color:var(--amber);">${histEsc(fmtUsd(snap.saldo))}</strong>
+      <p>${snap.saldoVerificado?'Saldo actual confirmado en Supabase':'Saldo local sin verificar'} · ${snap.pagos.length} pago(s) incluido(s)</p>
+      ${snap.pendientes?'<p style="color:var(--amber)">Hay operaciones pendientes de sincronizar.</p>':''}
     </div>
-    <p style="font-size:11px;color:var(--muted);margin-top:10px;">Si WhatsApp no admite enviar la foto y el texto juntos, abre el chat del cliente y adjunta la foto guardada. Comprueba ambos antes de pulsar enviar.</p>
-  `);
+    <button id="btnCompartirFotoQR" class="btn btn-whatsapp btn-block" onclick="compartirCobroFoto()" disabled>📲 Compartir imagen completa + texto</button>
+    <p id="cobroInstrucciones" style="font-size:12px;color:var(--muted);line-height:1.45;margin:7px 0 10px">La imagen incluye el QR, los datos de pago, el saldo y los últimos pagos. Elige el chat indicado en WhatsApp.</p>
+    <label class="form-label" for="cobroMensajeTexto">Texto que recibe el cliente</label>
+    <textarea id="cobroMensajeTexto" class="textarea" readonly>${histEsc(msg)}</textarea>
+    <img id="cobroFoto" class="qr-cobro-img" alt="Vista previa de la imagen que incluye el QR y los datos de pago" src="${histEsc(qr.src)}">
+    <button id="btnGuardarCobro" class="btn btn-sm btn-blue btn-block" onclick="descargarFotoCobro()" disabled>⬇ Guardar imagen completa</button>
+    <div class="row-2" style="margin-top:8px;">
+      <button class="btn btn-sm" onclick="copiarMensajeCobro()">Copiar mensaje</button>
+      <button class="btn btn-sm" onclick="abrirWhatsAppCliente()">Abrir chat (solo texto)</button>
+    </div>
+    <p style="font-size:12px;color:var(--muted);margin-top:8px;">Si no se puede compartir la imagen directamente, guárdala, abre el chat y adjúntala desde la galería. El botón «Abrir chat» por sí solo no adjunta fotos.</p>`;
   const status=document.getElementById('cobroCompartirEstado');
-  if(!qr.src) {status.textContent='No hay una foto QR válida.';return;}
-  const img=document.getElementById('cobroFoto');
-  img.addEventListener('error',()=>{if(token===cobroToken&&document.getElementById('cobroCompartirEstado'))document.getElementById('cobroCompartirEstado').textContent='No se pudo mostrar la foto. Compruebe la imagen configurada.';});
-  (async()=>{
-    try {
-      const res=await fetch(qr.src);
-      if(!res.ok) throw new Error('No se pudo abrir QR');
-      const blob=await res.blob();
-      if(!['image/png','image/jpeg','image/webp'].includes(blob.type)) throw new Error('No es una imagen válida');
-      const ext={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[blob.type];
-      if(token!==cobroToken || !document.getElementById('btnCompartirFotoQR'))return;
-      cobroQRArchivo=new File([blob],'Pago-Movil-QR.'+ext,{type:blob.type});
-      document.getElementById('btnCompartirFotoQR').disabled=false;
-      status.textContent='Foto lista. Compartir abre el menú del teléfono; elija WhatsApp y el chat correcto.';
-    }catch(_){
-      if(token===cobroToken&&document.getElementById('cobroCompartirEstado')) status.textContent='No se pudo preparar la foto para compartir. Mantén pulsada la imagen para guardarla o comprueba el archivo QR.';
+  status.textContent=(snap.saldoVerificado&&snap.pagosVerificados?'Cuenta consultada en Supabase.':'Atención: saldo o historial local sin verificar; revisa antes de enviar.')+' Preparando la imagen completa...';
+  try {
+    const archivo=await crearImagenCobroCompleta(msg,qr.src,recibo?'Recibo-Control-Rutas.png':'Estado-de-cuenta-Control-Rutas.png');
+    if(!cobroVisible(token))return;
+    cobroQRArchivo=archivo;
+    cobroURLImagen=URL.createObjectURL(archivo);
+    document.getElementById('cobroFoto').src=cobroURLImagen;
+    document.getElementById('btnGuardarCobro').disabled=false;
+    const disponible=!!navigator.share&&!!navigator.canShare&&navigator.canShare({files:[archivo]});
+    document.getElementById('btnCompartirFotoQR').disabled=!disponible;
+    status.textContent=(snap.saldoVerificado&&snap.pagosVerificados?'Cuenta consultada en Supabase.':'Datos locales sin verificar; confirma antes de cobrar.')+
+      (disponible?' Imagen completa lista para compartir.':' Guarda la imagen y adjúntala en el chat: este navegador no permite compartir archivos directamente.');
+  }catch(_){
+    if(cobroVisible(token)){
+      status.textContent='No se pudo crear la imagen completa. Guarda la foto original manteniéndola pulsada y envía el texto desde el chat.';
+      document.getElementById('cobroInstrucciones').textContent='La foto original sigue visible. Envía también el texto del estado de cuenta.';
     }
-  })();
+  }
+}
+// Una sola imagen autónoma. Conserva el QR original (sin redibujar sus módulos)
+// y lleva todos los datos aunque WhatsApp elimine el texto que acompaña al archivo.
+async function crearImagenCobroCompleta(msg,src,nombre) {
+  const img=new Image();
+  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=src;});
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  const W=1080,pad=54,maxWidth=W-pad*2;
+  const limpio=String(msg).replace(/[✅💳📲⚠️]/gu,'').replace(/\r/g,'');
+  const lines=[];
+  for(const original of limpio.split('\n')){
+    const sinFormato=original.replace(/\*([^*]+)\*/g,'$1').replace(/^_+|_+$/g,'').trim();
+    if(!sinFormato){lines.push({text:'',size:15,bold:false});continue;}
+    const isSaldo=/^Saldo (actual|según copia local)/i.test(sinFormato);
+    const bold=isSaldo||/^ÚLTIMOS|^PAGO MÓVIL|^TRANSFERENCIA|^PAGO CON TARJETA|^RECIBO DE OPERACIÓN/i.test(sinFormato);
+    const size=isSaldo?41:bold?34:31;
+    ctx.font=`${bold?'700':'400'} ${size}px Arial,sans-serif`;
+    let line='';
+    function push(){if(line){lines.push({text:line,size,bold,isSaldo});line='';}}
+    for(const word of sinFormato.split(/\s+/)){
+      const combined=line?line+' '+word:word;
+      if(ctx.measureText(combined).width<=maxWidth){line=combined;continue;}
+      push();
+      // Enlaces de pago largos (incluido Stripe, si está configurado) no desbordan la tarjeta.
+      if(ctx.measureText(word).width>maxWidth){for(const ch of word){if(line&&ctx.measureText(line+ch).width>maxWidth)push();line+=ch;}}
+      else line=word;
+    }
+    push();
+  }
+  const textHeight=lines.reduce((n,l)=>n+(l.text?Math.ceil(l.size*1.26):l.size),0);
+  const qrW=930,qrH=Math.round(img.naturalHeight*qrW/img.naturalWidth);
+  canvas.width=W;canvas.height=pad*2+95+textHeight+50+qrH+40;
+  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#142c30';ctx.fillRect(0,0,W,105);
+  ctx.fillStyle='#fff';ctx.font='700 40px Arial,sans-serif';ctx.textBaseline='middle';ctx.fillText('CONTROL RUTAS',pad,53);
+  let y=140;ctx.textBaseline='top';
+  for(const l of lines){
+    if(!l.text){y+=l.size;continue;}
+    ctx.font=`${l.bold?'700':'400'} ${l.size}px Arial,sans-serif`;
+    ctx.fillStyle=l.isSaldo?'#126a4d':l.bold?'#144f48':'#1b262b';ctx.fillText(l.text,pad,y);y+=Math.ceil(l.size*1.26);
+  }
+  y+=32;ctx.imageSmoothingEnabled=false;ctx.drawImage(img,(W-qrW)/2,y,qrW,qrH);
+  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Imagen no disponible')),'image/png'));
+  return new File([blob],nombre,{type:'image/png'});
 }
 async function compartirCobroFoto() {
-  if(!cobroVista || !cobroQRArchivo) return;
-  const datos={text:cobroVista.msg,files:[cobroQRArchivo]};
+  if(!cobroVista||!cobroQRArchivo||!cobroVisible(cobroVista.token))return;
+  const datos={files:[cobroQRArchivo],text:cobroVista.msg},soloImagen={files:[cobroQRArchivo]};
   try {
-    if(!navigator.share || !navigator.canShare?.(datos)) return showToast('Este navegador no comparte fotos y texto juntos. Guarda la foto y abre WhatsApp.',true);
-    await navigator.share(datos);
-    showToast('Comprueba que WhatsApp muestre el texto y la foto antes de enviar.');
-  }catch(err){if(err.name!=='AbortError')showToast('No se pudo compartir. Guarda la foto y adjúntala al chat.',true);}
+    if(!navigator.share||!navigator.canShare?.(soloImagen))return showToast('Guarda la imagen completa y adjúntala al chat del cliente.',true);
+    // Si el teléfono no admite texto+archivo, la imagen ya contiene toda la cuenta.
+    await navigator.share(navigator.canShare(datos)?datos:soloImagen);
+    showToast('Verifica que seleccionaste a '+cobroVista.nombre+' y que aparece la imagen antes de enviarla.');
+  }catch(err){if(err.name!=='AbortError')showToast('Guarda la imagen y adjúntala al chat indicado.',true);}
 }
 function abrirWhatsAppCliente() {
-  if(!cobroVista)return;
-  window.open(`https://wa.me/${cobroVista.phone}?text=${encodeURIComponent(cobroVista.msg)}`,'_blank','noopener');
+  if(cobroVista&&cobroVisible(cobroVista.token))window.open('https://wa.me/'+cobroVista.phone+'?text='+encodeURIComponent(cobroVista.msg),'_blank','noopener');
+}
+async function copiarMensajeCobro() {
+  if(!cobroVista||!cobroVisible(cobroVista.token))return;
+  try {await navigator.clipboard.writeText(cobroVista.msg);showToast('Mensaje copiado.');}
+  catch(_){const el=document.getElementById('cobroMensajeTexto');el.focus();el.select();showToast('Selecciona Copiar en tu teléfono.');}
 }
 function descargarFotoCobro() {
-  if(!cobroVista?.qr?.src)return showToast('No hay foto QR configurada.',true);
-  if(!cobroQRArchivo)return showToast('Mantén pulsada la foto para guardar la imagen.',true);
-  const url=URL.createObjectURL(cobroQRArchivo);
-  const a=document.createElement('a');a.href=url;a.download=cobroQRArchivo.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  if(!cobroQRArchivo||!cobroVista||!cobroVisible(cobroVista.token))return;
+  const url=URL.createObjectURL(cobroQRArchivo),a=document.createElement('a');
+  a.href=url;a.download=cobroQRArchivo.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 
 // -------------------- DASHBOARD COBRADOR --------------------
@@ -2464,26 +2601,17 @@ async function procesarOperacion(e, clienteId) {
   }
   const phone = formatPhoneVE(cli.telefono);
   if (phone && !pendiente) {
-    const tasa = state.bcvRate;
-    const msg = `✅ *RECIBO DE OPERACIÓN - CONTROL RUTAS*
-
-` +
-      `Comercio: *${getCliName(cli)}*
-` +
-      `Detalle: ${prodId && cant > 0 ? `${cant}x ${prodNombre} (${fmtUsd(venta)})` : 'Abono a saldo'}
-` +
-      `Saldo anterior: *${fmtUsd(saldoPrevio)}*
-` +
-      `Abono Recibido: *${fmtUsd(cobrado)}* (${metodo})
-` +
-      `Equivalente BCV hoy: Bs. ${(cobrado * tasa).toFixed(2)}
-` +
-      `Saldo Pendiente: *${fmtUsd(nuevoSaldo)}*` +
-      (nuevoSaldo > 0 ? ` *(Bs. ${(nuevoSaldo * tasa).toFixed(2)} a tasa BCV hoy)*` : '') +
-      `
-
-¡Gracias por su preferencia!`;
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+    // The operation has already been confirmed. Failure to prepare a message must not
+    // prompt the user to repeat a successfully registered payment.
+    try {
+      await prepararEnvioCliente(cli,{
+        detalle:prodId&&cant>0?cant+'x '+prodNombre+' ('+fmtUsd(venta)+')':'Abono a saldo',
+        antes:saldoPrevio,venta,cobrado,metodo,referencia,despues:nuevoSaldo
+      });
+    } catch (_) {
+      closeModal();
+      showToast('Operación registrada. No se pudo preparar el recibo; usa Cobro / Cuentas para enviar el estado de cuenta.',true);
+    }
   }
 
   if (navigator.onLine && sb) await loadAllData(true);
@@ -3247,7 +3375,7 @@ window.addEventListener('offline', () => {
 
 window.addEventListener('DOMContentLoaded', async () => {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>reg.update()).catch(() => {});
   }
 
   const params = new URLSearchParams(window.location.search);

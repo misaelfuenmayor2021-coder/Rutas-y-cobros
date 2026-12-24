@@ -1,4 +1,4 @@
-const CACHE_NAME = 'control-rutas-v10-3-cache-v1';
+const CACHE_NAME = 'control-rutas-v10-4-cache-v1';
 const ASSETS = [
   './',
   './index.html',
@@ -9,7 +9,7 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS.map(asset=>new Request(asset,{cache:"reload"})))).then(() => self.skipWaiting())
   );
 });
 
