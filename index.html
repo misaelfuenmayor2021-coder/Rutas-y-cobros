@@ -191,7 +191,7 @@
     <div class="brand">
       <div class="brand-icon">CR</div>
       <div>
-        <div class="brand-title">Control Rutas <span style="font-size:10px;color:var(--muted);">v10.6</span> <span id="topRoleBadge" class="badge-role">ACCESO</span></div>
+        <div class="brand-title">Control Rutas <span style="font-size:10px;color:var(--muted);">v10.7</span> <span id="topRoleBadge" class="badge-role">ACCESO</span></div>
         <div class="brand-sub"><span id="syncDot" class="sync-dot"></span><span id="topUserSub">Sincronización en vivo</span></div>
       </div>
     </div>
@@ -921,6 +921,8 @@ function updateBcvUI() {
   if (document.getElementById('cfgTasaBcv')) {
     document.getElementById('cfgTasaBcv').value = state.bcvRate;
   }
+  // Si cambia la tasa mientras el formulario está abierto, actualiza ambos equivalentes.
+  if(document.getElementById('opAbonoBs')&&!document.getElementById('modalBackdrop')?.classList.contains('hidden'))recalcNuevoSaldoPreview();
 }
 
 function promptBcvRate() {
@@ -2459,7 +2461,12 @@ function openOperacionModal(clienteId) {
       <div class="row-2">
         <div class="form-group">
           <label class="form-label" for="opMontoCobrado">Monto abonado hoy ($)</label>
-          <input id="opMontoCobrado" type="number" inputmode="decimal" step="0.01" min="0" value="0.00" class="input" oninput="recalcNuevoSaldoPreview()" aria-describedby="opAyudaAbono" required />
+          <input id="opMontoCobrado" type="number" inputmode="decimal" step="0.01" min="0" value="0.00" class="input" oninput="recalcNuevoSaldoPreview()" aria-describedby="opAyudaAbono opAbonoBs opAbonoTasa" required />
+          <div role="status" aria-live="polite" style="margin-top:6px;padding:8px;border:1px solid rgba(34,197,94,.35);border-radius:9px;background:rgba(34,197,94,.08);">
+            <span style="display:block;color:var(--muted);font-size:11px;">Abono de hoy en bolívares</span>
+            <strong id="opAbonoBs" style="display:block;color:var(--green-bright);font-size:16px;overflow-wrap:anywhere;">Bs. 0.00</strong>
+            <span id="opAbonoTasa" style="display:block;font-size:10.5px;color:var(--muted);margin-top:3px;line-height:1.35;">Tasa BCV: Bs. ${Number(state.bcvRate).toFixed(2)} / $1</span>
+          </div>
           <p id="opAyudaAbono" style="font-size:11px;color:var(--muted);margin-top:5px;line-height:1.4;">Escribe solo lo que recibiste hoy. Si no pagó, déjalo en 0.</p>
         </div>
         <div class="form-group">
@@ -2509,12 +2516,23 @@ function recalcOpTotal() {
   recalcNuevoSaldoPreview();
 }
 
+function actualizarEquivalenteAbono(cobrado) {
+  const el=document.getElementById('opAbonoBs'), tasaEl=document.getElementById('opAbonoTasa');
+  if(!el||!tasaEl)return;
+  const tasa=Number(state.bcvRate);
+  const tasaValida=Number.isFinite(tasa)&&tasa>0;
+  const valido=Number.isFinite(cobrado)&&cobrado>=0&&tasaValida&&Number.isFinite(cobrado*tasa);
+  el.textContent=valido?fmtBs(cobrado):'—';
+  tasaEl.textContent=tasaValida?'Tasa BCV: Bs. '+tasa.toFixed(2)+' / $1':'Tasa BCV no disponible';
+}
+
 function recalcNuevoSaldoPreview() {
   const el = document.getElementById('opNuevoSaldoPreview');
   const btn=document.getElementById('opGuardar');
   if (!el) return;
   const venta = parseFloat(document.getElementById('opTotalVenta')?.value || '0');
   const cobrado = parseFloat(document.getElementById('opMontoCobrado')?.value || '0');
+  actualizarEquivalenteAbono(cobrado);
   const cant = parseFloat(document.getElementById('opCantidad')?.value || '0');
   const prodId=document.getElementById('opProdId')?.value || '';
   // La deuda se toma del valor numérico al abrir el formulario, no del texto visible.
@@ -2561,7 +2579,12 @@ async function procesarOperacion(e, clienteId) {
   if (Math.round(cobrado*100)>Math.round((saldoPrevio+venta)*100))
     return showToast('El abono supera la deuda y la venta. Revisa el monto; este sistema no registra saldos a favor.',true);
   const nuevoSaldo = Math.max(0, +(saldoPrevio + venta - cobrado).toFixed(2));
-  if(!confirm(`Cliente: ${getCliName(cli)}\nSaldo antes: ${fmtUsd(saldoPrevio)}\nVenta nueva: ${fmtUsd(venta)}\nAbono: ${fmtUsd(cobrado)}\nSaldo después: ${fmtUsd(nuevoSaldo)}\n\n¿Confirmas la operación?`)) return;
+  const tasaOperacion=Number(state.bcvRate);
+  if(cobrado>0&&(!Number.isFinite(tasaOperacion)||tasaOperacion<=0||!Number.isFinite(cobrado*tasaOperacion)))
+    return showToast('La tasa BCV no está disponible. Actualízala antes de registrar el abono.',true);
+  const montoBsOperacion=cobrado>0?+(cobrado*tasaOperacion).toFixed(2):0;
+  const equivAbono=cobrado>0?' (Bs. '+montoBsOperacion.toFixed(2)+' a tasa BCV '+tasaOperacion.toFixed(2)+')':'';
+  if(!confirm(`Cliente: ${getCliName(cli)}\nSaldo antes: ${fmtUsd(saldoPrevio)}\nVenta nueva: ${fmtUsd(venta)}\nAbono: ${fmtUsd(cobrado)}${equivAbono}\nSaldo después: ${fmtUsd(nuevoSaldo)}\n\n¿Confirmas la operación?`)) return;
   const boton=e.target.querySelector('button[type="submit"]');
   operacionGuardando=true;if(boton)boton.disabled=true;
   let errores=[],pendiente=false;
@@ -2608,7 +2631,7 @@ async function procesarOperacion(e, clienteId) {
     const pagoObj={
       id:auditoria.id,cliente_id:cli.id,pedido_id:pedidoId,usuario_id:actorId,
       fecha_pago:auditoria.fecha,created_at:auditoria.fecha.slice(0,23),
-      monto_usd:cobrado,monto_bs:+(cobrado*state.bcvRate).toFixed(2),tasa_bcv:state.bcvRate,
+      monto_usd:cobrado,monto_bs:montoBsOperacion,tasa_bcv:tasaOperacion,
       metodo_pago:metodo,referencia:referencia||null,cobrado_por_master:destino==='empresa'||state.role==='master'
     };
     const resPago=await comprobar(await safeInsert('pagos',pagoObj),'historial de pago');

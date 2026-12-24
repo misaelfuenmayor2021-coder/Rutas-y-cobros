@@ -1,4 +1,4 @@
-const CACHE_NAME = 'control-rutas-v10-6-cache-v1';
+const CACHE_NAME = 'control-rutas-v10-7-cache-v1';
 const ASSETS = [
   './',
   './index.html',
