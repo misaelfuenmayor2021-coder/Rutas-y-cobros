@@ -191,7 +191,7 @@
     <div class="brand">
       <div class="brand-icon">CR</div>
       <div>
-        <div class="brand-title">Control Rutas <span style="font-size:10px;color:var(--muted);">v10.4</span> <span id="topRoleBadge" class="badge-role">ACCESO</span></div>
+        <div class="brand-title">Control Rutas <span style="font-size:10px;color:var(--muted);">v10.5</span> <span id="topRoleBadge" class="badge-role">ACCESO</span></div>
         <div class="brand-sub"><span id="syncDot" class="sync-dot"></span><span id="topUserSub">Sincronización en vivo</span></div>
       </div>
     </div>
@@ -2423,8 +2423,9 @@ function openOperacionModal(clienteId) {
       </div>
       <div class="row-2">
         <div class="form-group">
-          <label class="form-label">Monto Abonado / Cobrado Hoy ($)</label>
-          <input id="opMontoCobrado" type="number" step="0.01" min="0" value="${saldoActual > 0 ? saldoActual.toFixed(2) : '0.00'}" class="input" oninput="recalcNuevoSaldoPreview()" required />
+          <label class="form-label" for="opMontoCobrado">Monto abonado hoy ($)</label>
+          <input id="opMontoCobrado" type="number" inputmode="decimal" step="0.01" min="0" value="0.00" class="input" oninput="recalcNuevoSaldoPreview()" aria-describedby="opAyudaAbono" required />
+          <p id="opAyudaAbono" style="font-size:11px;color:var(--muted);margin-top:5px;line-height:1.4;">Escribe solo lo que recibiste hoy. Si no pagó, déjalo en 0.</p>
         </div>
         <div class="form-group">
           <label class="form-label">Método de Pago</label>
@@ -2450,9 +2451,9 @@ function openOperacionModal(clienteId) {
       </div>
       <div style="background:#091510; border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:12px; display:flex; justify-content:space-between; font-size:12.5px;">
         <span style="color:var(--muted);">Nuevo Saldo Pendiente:</span>
-        <strong id="opNuevoSaldoPreview" style="color:var(--amber);">${fmtUsd(saldoActual)}</strong>
+        <strong id="opNuevoSaldoPreview" data-saldo-previo="${saldoActual.toFixed(2)}" style="color:var(--amber);">${fmtUsd(saldoActual)} (${fmtBs(saldoActual)})</strong>
       </div>
-      <button type="submit" class="btn btn-whatsapp btn-block">📲 Guardar, Sincronizar y Enviar Recibo WhatsApp</button>
+      <button id="opGuardar" type="submit" class="btn btn-whatsapp btn-block" disabled>📲 Guardar, Sincronizar y Enviar Recibo WhatsApp</button>
     </form>
   `);
   recalcNuevoSaldoPreview();
@@ -2475,12 +2476,20 @@ function recalcOpTotal() {
 
 function recalcNuevoSaldoPreview() {
   const el = document.getElementById('opNuevoSaldoPreview');
+  const btn=document.getElementById('opGuardar');
   if (!el) return;
   const venta = parseFloat(document.getElementById('opTotalVenta')?.value || '0');
   const cobrado = parseFloat(document.getElementById('opMontoCobrado')?.value || '0');
-  const modalTxt = document.querySelector('#modalContent p')?.textContent || '';
-  const m = modalTxt.match(/\$([0-9]+(?:\.[0-9]+)?)/);
-  const saldoPrev = m ? parseFloat(m[1]) : 0;
+  const cant = parseFloat(document.getElementById('opCantidad')?.value || '0');
+  const prodId=document.getElementById('opProdId')?.value || '';
+  // La deuda se toma del valor numérico al abrir el formulario, no del texto visible.
+  const saldoPrev=Number(el.dataset.saldoPrevio);
+  const validos=[saldoPrev,venta,cobrado,cant].every(n=>Number.isFinite(n)&&n>=0);
+  const excede=validos&&Math.round(cobrado*100)>Math.round((saldoPrev+venta)*100);
+  const actividad=venta>0||cobrado>0||!!(prodId&&cant>0);
+  if(btn)btn.disabled=!validos||excede||!actividad||operacionGuardando;
+  if(!validos){el.textContent='Revisa los importes';return;}
+  if(excede){el.textContent='El abono supera el total';return;}
   const nuevo = Math.max(0, +(saldoPrev + venta - cobrado).toFixed(2));
   el.textContent = `${fmtUsd(nuevo)} (${fmtBs(nuevo)})`;
 }
@@ -2508,6 +2517,11 @@ async function procesarOperacion(e, clienteId) {
   const actorId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(actorRaw||''))?actorRaw:null;
 
   const saldoPrevio = getClienteSaldo(cli);
+  const saldoAlAbrir=Number(document.getElementById('opNuevoSaldoPreview')?.dataset?.saldoPrevio);
+  // Si cambió la deuda mientras se editaba el abono, no se guarda contra otro saldo.
+  if(!Number.isFinite(saldoAlAbrir)||Math.round(saldoAlAbrir*100)!==Math.round(saldoPrevio*100)) {
+    return showToast('El saldo cambió. Cierra y vuelve a abrir el cobro para revisarlo antes de guardar.',true);
+  }
   // El sistema anterior no admite saldos negativos: evita recortar un cobro mayor al total.
   if (Math.round(cobrado*100)>Math.round((saldoPrevio+venta)*100))
     return showToast('El abono supera la deuda y la venta. Revisa el monto; este sistema no registra saldos a favor.',true);
