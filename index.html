@@ -191,7 +191,7 @@
     <div class="brand">
       <div class="brand-icon">CR</div>
       <div>
-        <div class="brand-title">Control Rutas <span style="font-size:10px;color:var(--muted);">v10.7</span> <span id="topRoleBadge" class="badge-role">ACCESO</span></div>
+        <div class="brand-title">Control Rutas <span style="font-size:10px;color:var(--muted);">v10.8</span> <span id="topRoleBadge" class="badge-role">ACCESO</span></div>
         <div class="brand-sub"><span id="syncDot" class="sync-dot"></span><span id="topUserSub">Sincronización en vivo</span></div>
       </div>
     </div>
@@ -661,7 +661,22 @@ const UNIDADES_MEDIDA = [
 ];
 
 const CACHE_DATA_KEY = 'cr_v10_offline_snapshot';
-const QUEUE_KEY = 'cr_v10_offline_queue';
+const QUEUE_KEY = 'cr_v10_offline_queue'; // buzón anterior: se conserva para revisión
+const QUEUE_PREFIX = 'cr_v108_offline_op_';
+const UUID_TABLES = new Set(['clientes','pagos','visitas_pedidos','detalle_pedidos','movimientos_inventario','rutas','usuarios_ruta','inventario_base','inventario','inventario_asignado','rendiciones_cuentas']);
+let flushInFlight=null, loadInFlight=null, syncIssue='', lastQueueOrder=0;
+function offlineUUID() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;
+  const h=Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
+  return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);
+}
+function queueTargetsClient(q,id) {
+  return q.table==='clientes' && String(q.recordId||q.payload?.id)===String(id);
+}
+function networkMutationError(e) {
+  return /failed to fetch|networkerror|network request|load failed|fetch failed|timeout|aborted|connection|502|503|504/i.test(String(e?.message||e||'')) || !navigator.onLine;
+}
 
 const state = {
   role: null, // 'master' | 'cobrador'
@@ -805,68 +820,137 @@ function loadOfflineSnapshot() {
     state.visitas = snap.visitas || [];
     state.movimientos = snap.movimientos || [];
     state.rendiciones = snap.rendiciones || [];
+    applyOfflineOverlay();
     return true;
   } catch (e) {
     return false;
   }
 }
 
-function getOfflineQueue() {
+// Cada lote tiene su propia clave. Eliminar una operación confirmada no puede
+// borrar otras altas/abonos guardados mientras la red estaba sincronizando.
+function getLegacyQueue() {
+  const raw=localStorage.getItem(QUEUE_KEY);
+  if(!raw) return [];
   try {
-    return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
-  } catch (e) {
-    return [];
-  }
+    const q=JSON.parse(raw);
+    if(!Array.isArray(q))throw Error('Buzón anterior inválido');
+    return q.map(item=>({...item,legacy:true}));
+  } catch (_) { return [{legacy:true,unreadable:true}]; }
 }
-
-function enqueueOfflineOp(op) {
-  const q = getOfflineQueue();
-  q.push({ id: Date.now() + '_' + Math.random().toString(36).slice(2, 7), ts: new Date().toISOString(), ...op });
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+function getOfflineQueue() {
+  const q=getLegacyQueue(), current=[];
+  for(let i=0;i<localStorage.length;i++){
+    const key=localStorage.key(i);
+    if(!key || !key.startsWith(QUEUE_PREFIX))continue;
+    try {
+      const batch=JSON.parse(localStorage.getItem(key));
+      if(!Array.isArray(batch) || !batch.length)throw Error('Buzón inválido');
+      current.push(...batch.map(item=>({...item,storageKey:key})));
+    } catch (_) {current.push({storageKey:key,unreadable:true,order:0});}
+  }
+  current.sort((a,b)=>(a.order||0)-(b.order||0)||String(a.id||'').localeCompare(String(b.id||'')));
+  return [...q,...current];
+}
+function enqueueOfflineBatch(ops) {
+  if(!ops.length)return;
+  const key=QUEUE_PREFIX+offlineUUID();
+  const base=Math.max(Date.now()*1000,lastQueueOrder+1,...getOfflineQueue().filter(x=>!x.legacy).map(x=>(x.order||0)+1));
+  const batch=ops.map((op,i)=>({...op,id:offlineUUID(),order:base+i,ts:new Date().toISOString()}));
+  localStorage.setItem(key,JSON.stringify(batch)); // un único guardado: saldo y abono quedan juntos
+  lastQueueOrder=base+batch.length-1;
   updateOfflineQueueBanners();
 }
-
+function enqueueOfflineOp(op) { enqueueOfflineBatch([op]); }
+function acknowledgeOfflineOp(item) {
+  const raw=localStorage.getItem(item.storageKey);
+  if(!raw)return;
+  const remaining=JSON.parse(raw).filter(x=>x.id!==item.id);
+  if(remaining.length)localStorage.setItem(item.storageKey,JSON.stringify(remaining));
+  else localStorage.removeItem(item.storageKey);
+}
 function updateOfflineQueueBanners() {
-  const q = getOfflineQueue();
-  const msg = q.length > 0
-    ? `📴 <strong>Modo Calle / Pendientes por subir:</strong> Tienes <strong>${q.length}</strong> operación(es) guardadas localmente. Se sincronizarán automáticamente en cuanto haya internet.`
-    : '';
-  ['offlineQueueBannerMaster', 'offlineQueueBannerCobrador'].forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    if (q.length > 0) {
-      el.innerHTML = msg;
-      el.classList.remove('hidden');
-    } else {
-      el.classList.add('hidden');
-    }
+  const q=getOfflineQueue();
+  const needsReview=q.some(x=>x.legacy||x.unreadable);
+  const status=needsReview?'Hay operaciones de la versión anterior sin confirmación segura. Están conservadas; no se reenviarán automáticamente. Solicita revisión al Máster.':syncIssue?syncIssue:flushInFlight?'Sincronizando de forma segura; no repitas los cobros.':'Guardadas en este dispositivo; se subirán automáticamente al recuperar conexión.';
+  const msg=q.length? `📴 <strong>Buzón de operaciones: ${q.length} pendiente(s)</strong><br>${histEsc(status)}<br><button type="button" class="btn btn-sm" onclick="forceFullSync()">Reintentar sincronización</button>${needsReview||syncIssue?' <button type="button" class="btn btn-sm" onclick="exportOfflineQueue()">Respaldar pendientes</button>':''}`:'';
+  ['offlineQueueBannerMaster','offlineQueueBannerCobrador'].forEach(id=>{
+    const el=document.getElementById(id);if(!el)return;
+    if(q.length){el.innerHTML=msg;el.classList.remove('hidden');}else el.classList.add('hidden');
   });
 }
-
-async function flushOfflineQueue() {
-  if (!navigator.onLine || !sb) return;
-  const q = getOfflineQueue();
-  if (q.length === 0) return;
-
-  const remaining = [];
-  for (const item of q) {
-    try {
-      if (item.action === 'update') {
-        const { error } = await safeUpdate(item.table, item.recordId, item.payload);
-        if (error) remaining.push(item);
-      } else if (item.action === 'insert') {
-        const { error } = await safeInsert(item.table, item.payload);
-        if (error) remaining.push(item);
+function exportOfflineQueue() {
+  // Solo descarga local; no se comparte información de clientes con terceros.
+  const data={fecha:new Date().toISOString(),buzonAnterior:localStorage.getItem(QUEUE_KEY),pendientes:getOfflineQueue()};
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const link=document.createElement('a');link.href=URL.createObjectURL(blob);
+  link.download='control-rutas-pendientes-'+new Date().toISOString().slice(0,10)+'.json';link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+}
+const offlineStateKeys={clientes:'clientes',pagos:'pagos',visitas_pedidos:'visitas',movimientos_inventario:'movimientos',rutas:'rutas',inventario_base:'inventarioBase',inventario:'inventarioBase',inventario_asignado:'inventarioAsignado'};
+function applyOfflineOverlay() {
+  // Una alta pendiente debe aparecer también después de cerrar/abrir la app.
+  for(const op of getOfflineQueue()){
+    if(op.legacy||op.unreadable)continue;
+    const rows=state[offlineStateKeys[op.table]];
+    if(!Array.isArray(rows))continue;
+    const id=op.action==='insert'?op.payload?.id:op.recordId;
+    if(id==null)continue;
+    const idx=rows.findIndex(x=>String(x.id)===String(id));
+    if(op.action==='insert'){
+      if(idx<0)rows.unshift({...op.payload});
+    }else if(op.action==='update'&&idx>=0){rows[idx]={...rows[idx],...op.payload};}
+  }
+}
+function stableInsertPayload(table,payload) {
+  if(UUID_TABLES.has(table))return {...payload,id:payload.id||offlineUUID()};
+  if(table==='configuracion_sistema')return {...payload,id:payload.id??1};
+  return {...payload};
+}
+function isSafeQueuedInsert(table,payload) {
+  return UUID_TABLES.has(table) && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(payload?.id||''));
+}
+async function drainOfflineQueue() {
+  let confirmed=0;
+  syncIssue='';
+  try {
+    // No se vuelve a tomar una foto obsoleta de la cola ni se avanza después
+    // de un conflicto: un pago depende del alta y el saldo que lo preceden.
+    while(navigator.onLine&&sb){
+      const item=getOfflineQueue()[0];
+      if(!item)break;
+      if(item.legacy||item.unreadable || (item.action==='insert'&&!isSafeQueuedInsert(item.table,item.payload))){
+        syncIssue='Operación sin identificador seguro. Conservada para revisión; no se reenviará.';
+        break;
       }
-    } catch (e) {
-      remaining.push(item);
+      let result;
+      if(item.action==='update'){
+        if(String(item.recordId).startsWith('local_') || (item.table==='clientes' && !item.saldoGuard)){
+          syncIssue='Cambio de saldo sin referencia verificable. Conservado para revisión.';
+          break;
+        }
+        result=await safeUpdate(item.table,item.recordId,item.payload,item.saldoGuard||null,true);
+      }else if(item.action==='insert')result=await safeInsert(item.table,item.payload,true);
+      else {syncIssue='Operación no reconocida. Conservada para revisión.';break;}
+      if(result.error||result.offline||!result.data?.length){
+        syncIssue=result.error?.conflict?'El saldo cambió en otro dispositivo. Se conservó la operación para revisar antes de continuar.':'No se confirmó una operación en Supabase. Sigue guardada; reintenta con conexión estable.';
+        break;
+      }
+      acknowledgeOfflineOp(item);confirmed++;
     }
-  }
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+  }catch(_){syncIssue='No se pudo confirmar el buzón. Las operaciones no confirmadas siguen guardadas.';}
+  if(confirmed)showToast(`✅ ${confirmed} operación(es) confirmadas en Supabase`);
+}
+function flushOfflineQueue() {
+  if(flushInFlight)return flushInFlight;
+  if(!navigator.onLine||!sb||!getOfflineQueue().length)return Promise.resolve();
+  // Una sola sincronización por pestaña y, cuando está disponible, por navegador.
+  const run=()=>drainOfflineQueue();
+  flushInFlight=Promise.resolve().then(()=>navigator.locks?.request?navigator.locks.request('cr-v108-sync',run):run())
+    .catch(()=>{syncIssue='No se pudo sincronizar. El buzón se conserva.';})
+    .finally(()=>{flushInFlight=null;updateOfflineQueueBanners();});
   updateOfflineQueueBanners();
-  if (remaining.length < q.length) {
-    showToast(`✅ ${q.length - remaining.length} operación(es) offline sincronizadas`);
-  }
+  return flushInFlight;
 }
 
 // -------------------- UTILIDADES --------------------
@@ -1092,7 +1176,7 @@ async function openHistorialCliente(clienteId) {
       pagos=rPagos.data || [];
       if (!rCli.error && rCli.data) {
         // Si hay actualizaciones pendientes locales, no ocultar su auditoría.
-        const tienePendientes=getOfflineQueue().some(item=>item.table==='clientes'&&String(item.recordId)===String(cli.id));
+        const tienePendientes=getOfflineQueue().some(item=>queueTargetsClient(item,cli.id));
         if (!tienePendientes) { cambios=histCambios(rCli.data);saldoFicha=getClienteSaldo(rCli.data); }
       }
       if(!rCambios.error)cambios=histCombinarCambios(cambios,(rCambios.data||[]).map(histAuditoriaMovimiento));
@@ -1139,12 +1223,19 @@ function getProductoUnidad(p) {
 }
 
 // -------------------- MUTACIONES SEGURAS CON AUTO-ADAPTACIÓN DE COLUMNAS --------------------
-async function safeInsert(table, payload) {
-  if (!navigator.onLine || !sb) {
-    enqueueOfflineOp({ action: 'insert', table, payload });
-    return { data: [{ id: 'local_' + Date.now(), ...payload }], error: null, offline: true };
-  }
-  let clean = { ...payload };
+async function safeInsert(table,payload,replay=false) {
+  let clean=stableInsertPayload(table,payload);
+  const queue=()=>{
+    if(replay)return {data:null,error:{message:'Conexión no confirmada'}};
+    if(!isSafeQueuedInsert(table,clean)){
+      // No se puede garantizar una repetición de un alta sin clave estable.
+      enqueueOfflineOp({action:'insert',table,payload:clean});
+      return {data:null,error:{message:'Alta no confirmada; conservada para revisión'}};
+    }
+    enqueueOfflineOp({action:'insert',table,payload:clean});
+    return {data:[{...clean}],error:null,offline:true};
+  };
+  if(!navigator.onLine||!sb||(!replay&&getOfflineQueue().length))return queue();
   const aliasMap = {
     nombre_comercio: ['nombre', 'cliente'],
     nombre: ['nombre_comercio', 'producto'],
@@ -1169,7 +1260,13 @@ async function safeInsert(table, payload) {
   for (let attempt = 0; attempt < 12; attempt++) {
     try {
       const { data, error } = await sb.from(table).insert(clean).select();
-      if (!error) return { data, error: null };
+      if(!error)return data?.length?{data,error:null}:queue();
+      // PK UUID en Supabase: reintentar después de una respuesta perdida
+      // devuelve conflicto de clave, no un segundo cliente ni un segundo pago.
+      if(error.code==='23505'&&isSafeQueuedInsert(table,clean)){
+        const existing=await sb.from(table).select('*').eq('id',clean.id).maybeSingle();
+        if(!existing.error&&existing.data)return {data:[existing.data],error:null};
+      }
       const msg = error.message || '';
 
       const notNullMatch = msg.match(/null value in column "([^"]+)"/i);
@@ -1186,6 +1283,7 @@ async function safeInsert(table, payload) {
       const colMatch = msg.match(/Could not find the '([^']+)' column/i) || msg.match(/column "([^"]+)" of relation/i);
       if (colMatch) {
         const missingCol = colMatch[1];
+        if(missingCol==='id')return {data:null,error:{message:'No se pudo conservar el identificador único'}};
         const val = clean[missingCol];
         delete clean[missingCol];
         if (aliasMap[missingCol]) {
@@ -1204,25 +1302,23 @@ async function safeInsert(table, payload) {
         continue;
       }
 
-      if (msg.toLowerCase().includes('failed to fetch')) {
-        enqueueOfflineOp({ action: 'insert', table, payload: clean });
-        return { data: [{ id: 'local_' + Date.now(), ...clean }], error: null, offline: true };
-      }
+      if(networkMutationError(error))return queue();
       return { data: null, error };
-    } catch (netErr) {
-      enqueueOfflineOp({ action: 'insert', table, payload: clean });
-      return { data: [{ id: 'local_' + Date.now(), ...clean }], error: null, offline: true };
-    }
+    } catch (netErr) {return queue();}
   }
   return { data: null, error: { message: 'No se pudo insertar en ' + table } };
 }
 
-async function safeUpdate(table, id, payload, saldoGuard=null) {
-  if (!navigator.onLine || !sb || String(id).startsWith('local_')) {
-    enqueueOfflineOp({ action: 'update', table, recordId: id, payload });
-    return { data: [{ id, ...payload }], error: null, offline: true };
-  }
-  let clean = { ...payload };
+async function safeUpdate(table,id,payload,saldoGuard=null,replay=false) {
+  let clean={...payload};
+  if(table==='clientes'&&!saldoGuard)saldoGuard=state.clientes.find(c=>String(c.id)===String(id))||null;
+  const guard=saldoGuard&&{saldo_pendiente:saldoGuard.saldo_pendiente??null,notas:saldoGuard.notas??null};
+  const queue=()=>{
+    if(replay)return {data:null,error:{message:'Conexión no confirmada'}};
+    enqueueOfflineOp({action:'update',table,recordId:id,payload:clean,saldoGuard:guard});
+    return {data:[{id,...clean}],error:null,offline:true};
+  };
+  if(!navigator.onLine||!sb||String(id).startsWith('local_')||(!replay&&getOfflineQueue().length))return queue();
   const aliasMap = {
     nombre_comercio: ['nombre', 'cliente'],
     nombre: ['nombre_comercio', 'producto'],
@@ -1248,7 +1344,21 @@ async function safeUpdate(table, id, payload, saldoGuard=null) {
         query=saldoGuard.notas==null?query.is('notas',null):query.eq('notas',saldoGuard.notas);
       }
       const { data, error } = await query.select();
-      if (!error) return { data, error: null };
+      if(!error){
+        if(data?.length)return {data,error:null};
+        if(replay&&table==='clientes'&&guard){
+          // Una respuesta perdida pudo registrar el cambio antes de desconectarse.
+          // El UUID del movimiento en las notas confirma esa operación concreta.
+          const current=await sb.from(table).select('*').eq('id',id).maybeSingle();
+          if(!current.error&&current.data){
+            const stored=current.data;
+            const same=Object.entries(clean).every(([k,v])=>v==null?stored[k]==null:String(stored[k])===String(v));
+            const desired=histCambios(clean).find(h=>!histCambios(guard).some(prev=>prev.id===h.id));
+            if(same||(desired&&histCambios(stored).some(h=>h.id===desired.id)))return {data:[stored],error:null};
+          }
+        }
+        return {data:null,error:{message:'El registro cambió o no está disponible',conflict:true}};
+      }
       const msg = error.message || '';
       const colMatch = msg.match(/Could not find the '([^']+)' column/i) || msg.match(/column "([^"]+)" of relation/i);
       if (colMatch) {
@@ -1265,21 +1375,20 @@ async function safeUpdate(table, id, payload, saldoGuard=null) {
         }
         continue;
       }
-      if (msg.toLowerCase().includes('failed to fetch')) {
-        enqueueOfflineOp({ action: 'update', table, recordId: id, payload: clean });
-        return { data: [{ id, ...clean }], error: null, offline: true };
-      }
+      if(networkMutationError(error))return queue();
       return { data: null, error };
-    } catch (netErr) {
-      enqueueOfflineOp({ action: 'update', table, recordId: id, payload: clean });
-      return { data: [{ id, ...clean }], error: null, offline: true };
-    }
+    } catch (netErr) {return queue();}
   }
   return { data: null, error: { message: 'No se pudo actualizar ' + table } };
 }
 
 // -------------------- CARGA DE DATOS EN VIVO DESDE SUPABASE --------------------
-async function loadAllData(silent = true) {
+function loadAllData(silent=true) {
+  if(loadInFlight)return loadInFlight;
+  loadInFlight=Promise.resolve().then(()=>loadAllDataOnce(silent)).finally(()=>{loadInFlight=null;});
+  return loadInFlight;
+}
+async function loadAllDataOnce(silent = true) {
   if (!navigator.onLine || !sb) {
     setSyncStatus('offline');
     loadOfflineSnapshot();
@@ -1418,6 +1527,7 @@ async function loadAllData(silent = true) {
     });
 
     state.usuarios = mergedUsers;
+    applyOfflineOverlay();
 
     state.rendiciones = state.movimientos
       .filter(m => String(m.tipo_movimiento || '').startsWith('RENDICION|'))
@@ -1446,7 +1556,7 @@ async function loadAllData(silent = true) {
     setSyncStatus('online');
     renderAll();
     updateOfflineQueueBanners();
-    if (!silent) showToast('Datos sincronizados al 100%');
+    if(!silent)showToast(getOfflineQueue().length?'Hay cambios pendientes de confirmación; revisa el buzón.':'Datos sincronizados al 100%',getOfflineQueue().length>0);
   } catch (err) {
     console.error('Error sincronizando:', err);
     setSyncStatus('offline');
@@ -1853,6 +1963,7 @@ function buildClienteCardHTML(c, isMaster) {
   const nombreComercio = getCliName(c);
   const contacto = getCliContact(c);
   const direccion = c.direccion || '';
+  const pendiente=getOfflineQueue().some(q=>queueTargetsClient(q,c.id)||String(q.payload?.cliente_id||'')===String(c.id));
 
   return `
     <div class="list-item">
@@ -1868,6 +1979,7 @@ function buildClienteCardHTML(c, isMaster) {
           <span class="pill ${saldo > 0 ? 'pill-amber' : 'pill-green'}">
             ${saldo > 0 ? 'Debe: ' + fmtUsd(saldo) : 'Al día ($0.00)'}
           </span>
+          ${pendiente?'<div style="font-size:11px;color:var(--amber);margin-top:4px;">⏳ Pendiente de sincronizar</div>':''}
           ${ruta ? `<div style="font-size:10.5px; color:var(--blue); margin-top:4px; font-weight:700;">🗺️ ${ruta.nombre}</div>` : ''}
         </div>
       </div>
@@ -2590,9 +2702,9 @@ async function procesarOperacion(e, clienteId) {
   let errores=[],pendiente=false;
   try {
   // Si hay conexión comprueba que otro cobrador no haya cambiado el saldo desde que se abrió la ficha.
-  let baseCli=cli, saldoGuard=null;
-  const colaCliente=getOfflineQueue().some(item=>item.table==='clientes'&&String(item.recordId)===String(cli.id));
-  if(sb && navigator.onLine && !String(cli.id).startsWith('local_') && !colaCliente) {
+  let baseCli=cli, saldoGuard={...cli};
+  const colaCliente=getOfflineQueue().some(item=>queueTargetsClient(item,cli.id));
+  if(sb && navigator.onLine && !String(cli.id).startsWith('local_') && !colaCliente && !getOfflineQueue().length) {
     const fresco=await sb.from('clientes').select('*').eq('id',cli.id).maybeSingle();
     if(fresco.error || !fresco.data){showToast('No fue posible verificar el saldo en Supabase. No se guardó la operación.',true);return;}
     if(Math.round(getClienteSaldo(fresco.data)*100)!==Math.round(saldoPrevio*100)) {
@@ -2602,6 +2714,29 @@ async function procesarOperacion(e, clienteId) {
   }
   const auditoria=histNuevoRegistro('operacion',saldoPrevio,nuevoSaldo,venta,cobrado,metodo,referencia);
   const nuevasNotas=histNotasCliente(baseCli,nuevoSaldo,auditoria);
+  if(!navigator.onLine || !sb || getOfflineQueue().length){
+    if(String(cli.id).startsWith('local_'))return showToast('Este cliente fue creado en la versión anterior; revisa el buzón antes de cobrar.',true);
+    const ops=[{action:'update',table:'clientes',recordId:cli.id,payload:{saldo_pendiente:nuevoSaldo,notas:nuevasNotas},saldoGuard:{saldo_pendiente:saldoGuard.saldo_pendiente??null,notas:saldoGuard.notas??null}}];
+    const insert=(table,payload)=>ops.push({action:'insert',table,payload});
+    if(venta>0)insert('visitas_pedidos',{id:auditoria.id,cliente_id:cli.id,ruta_id:cli.ruta_id||null,usuario_id:actorId,fecha_visita:auditoria.fecha,tipo_gestion:'Venta',monto_total_usd:venta,observaciones:'Despachado por '+actorNombre+' • Operación '+auditoria.id});
+    if(cobrado>0)insert('pagos',{id:auditoria.id,cliente_id:cli.id,pedido_id:venta>0?auditoria.id:null,usuario_id:actorId,fecha_pago:auditoria.fecha,created_at:auditoria.fecha.slice(0,23),monto_usd:cobrado,monto_bs:montoBsOperacion,tasa_bcv:tasaOperacion,metodo_pago:metodo,referencia:referencia||null,cobrado_por_master:destino==='empresa'||state.role==='master'});
+    if(prodId&&cant>0){
+      const prod=state.inventarioBase.find(p=>String(p.id)===String(prodId));
+      if(state.role==='cobrador'){
+        const asig=state.inventarioAsignado.find(a=>String(a.producto_id)===String(prodId)&&(String(a.usuario_id)===String(state.cobrador.id)||String(a.usuario_id)===String(state.cobrador.urId)));
+        if(asig)ops.push({action:'update',table:'inventario_asignado',recordId:asig.id,payload:{cantidad:Math.max(0,+(getAsigQty(asig)-cant).toFixed(2))}});
+      }else if(prod){
+        const stock=Math.max(0,+(getProdStock(prod)-cant).toFixed(2));
+        ops.push({action:'update',table:state.invTableName,recordId:prod.id,payload:{stock_base:stock,stock_actual:stock}});
+      }
+    }
+    insert('movimientos_inventario',histMovimientoPayload(cli,auditoria,actorId,prodId,cant));
+    enqueueOfflineBatch(ops);
+    applyOfflineOverlay();saveOfflineSnapshot();closeModal();renderAll();
+    showToast('Operación guardada en el dispositivo; pendiente de confirmar. Saldo: '+fmtUsd(nuevoSaldo));
+    if(navigator.onLine&&sb)await loadAllData(true);
+    return;
+  }
   const resSaldo=await safeUpdate('clientes',cli.id,{saldo_pendiente:nuevoSaldo,notas:nuevasNotas},saldoGuard);
   if(resSaldo.error || (!resSaldo.offline && (!resSaldo.data?.length || Math.round(getClienteSaldo(resSaldo.data[0])*100)!==Math.round(nuevoSaldo*100)))) {
     closeModal();if(sb&&navigator.onLine)await loadAllData(true);
@@ -2885,8 +3020,10 @@ function openNuevoClienteModal(origen) {
   `);
 }
 
+let clienteGuardando=false;
 async function guardarNuevoCliente(e) {
   e.preventDefault();
+  if(clienteGuardando)return;
   const nombre_comercio = document.getElementById('cliComercio').value.trim();
   const persona_contacto = document.getElementById('cliContacto').value.trim() || null;
   const documento_rif = document.getElementById('cliRif').value.trim() || null;
@@ -2896,6 +3033,7 @@ async function guardarNuevoCliente(e) {
   const saldo = parseFloat(document.getElementById('cliSaldo').value || '0');
   const direccion = document.getElementById('cliDireccion').value.trim() || null;
 
+  if(!nombre_comercio||!telefono||!Number.isFinite(saldo)||saldo<0)return showToast('Revisa el nombre, teléfono y saldo inicial.',true);
   const duplicado = state.clientes.find(c =>
     normalizeStr(getCliName(c)) === normalizeStr(nombre_comercio) ||
     (telefono && c.telefono && normalizeStr(c.telefono) === normalizeStr(telefono))
@@ -2921,16 +3059,21 @@ async function guardarNuevoCliente(e) {
     nuevo.registrado_por = state.cobrador.urId || state.cobrador.id || null;
   }
 
-  const res = await safeInsert('clientes', nuevo);
-  if (res.offline && res.data?.[0]) {
-    state.clientes.push(res.data[0]);
+  clienteGuardando=true;
+  const btn=e.target.querySelector('button[type="submit"]');if(btn)btn.disabled=true;
+  try{
+    const res=await safeInsert('clientes',nuevo);
+    if(res.error||!res.data?.[0])return showToast('No se confirmó el registro. Revisa el buzón antes de repetir.',true);
+    const row=res.data[0],idx=state.clientes.findIndex(c=>String(c.id)===String(row.id));
+    if(idx<0)state.clientes.unshift(row);else state.clientes[idx]={...state.clientes[idx],...row};
     saveOfflineSnapshot();
-  }
-
-  closeModal();
-  if (navigator.onLine && sb) await loadAllData(true);
-  else renderAll();
-  showToast('Cliente registrado y sincronizado');
+    // No ocultar al cliente recién creado por un filtro de búsqueda anterior.
+    for(const id of ['mSearchCliente','cSearchCliente','mFilterRutaCliente']){const el=document.getElementById(id);if(el)el.value='';}
+    closeModal();renderAll();
+    if(navigator.onLine&&sb)await loadAllData(true);
+    showToast(getOfflineQueue().some(q=>queueTargetsClient(q,row.id))?'Cliente guardado en este dispositivo. Ya puedes registrar sus abonos; pendiente de sincronizar.':'Cliente registrado y sincronizado');
+  }catch(_){showToast('No se pudo guardar el cliente. Revisa el buzón y el espacio disponible antes de repetir.',true);}
+  finally{clienteGuardando=false;if(btn)btn.disabled=false;}
 }
 
 function openEditarClienteModal(clienteId) {
@@ -3011,9 +3154,9 @@ async function actualizarCliente(e, id) {
   const direccion = document.getElementById('editCliDireccion').value.trim() || null;
 
   if(!Number.isFinite(saldo)||saldo<0)return showToast('Saldo no válido.',true);
-  let base=c,saldoGuard=null;
+  let base=c,saldoGuard={...c};
   const antes=getClienteSaldo(c);
-  if(sb&&navigator.onLine&&!String(id).startsWith('local_')&&!getOfflineQueue().some(q=>q.table==='clientes'&&String(q.recordId)===String(id))){
+  if(sb&&navigator.onLine&&!String(id).startsWith('local_')&&!getOfflineQueue().length){
     const fresco=await sb.from('clientes').select('*').eq('id',id).maybeSingle();
     if(fresco.error||!fresco.data)return showToast('No se pudo verificar el saldo; no se modificó la ficha.',true);
     if(Math.round(getClienteSaldo(fresco.data)*100)!==Math.round(antes*100)){closeModal();await loadAllData(true);return showToast('El saldo cambió. Consulta el historial antes de editar.',true);}
@@ -3056,10 +3199,14 @@ async function actualizarCliente(e, id) {
 }
 
 async function eliminarCliente(id) {
-  if (!confirm('¿Seguro que deseas eliminar este cliente duplicado o inactivo?')) return;
-  if (sb) await sb.from('clientes').delete().eq('id', id);
-  await loadAllData(true);
-  showToast('Cliente eliminado');
+  if(!navigator.onLine||!sb||getOfflineQueue().some(q=>queueTargetsClient(q,id)||String(q.payload?.cliente_id||'')===String(id)))
+    return showToast('No se puede eliminar un cliente sin conexión o con operaciones pendientes. Primero revisa el buzón.',true);
+  if(!confirm('¿Seguro que deseas eliminar este cliente duplicado o inactivo?'))return;
+  try{
+    const result=await sb.from('clientes').delete().eq('id',id).select('id');
+    if(result.error||!result.data?.length)return showToast('No se confirmó la eliminación.',true);
+    await loadAllData(true);showToast('Cliente eliminado');
+  }catch(_){showToast('No se confirmó la eliminación. Revisa el cliente antes de repetir.',true);}
 }
 
 // -------------------- CRUD COBRADORES (CON TELÉFONO + RUTA + WHATSAPP) Y RUTAS --------------------
