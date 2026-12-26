@@ -1,4 +1,4 @@
-const CACHE_NAME = 'control-rutas-v10-8-cache-v1';
+const CACHE_NAME = 'control-rutas-v10-9-cache-v1';
 const ASSETS = [
   './',
   './index.html',
@@ -25,6 +25,9 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
+  // Una referencia BCV de red nunca se sirve desde una caché del Service Worker.
+  const host=new URL(req.url).hostname;
+  if(req.cache==='no-store'||['www.bcv.org.ve','bcv.org.ve','ve.dolarapi.com','rates.dolarvzla.com','cablepar.com.ve','raw.githubusercontent.com'].includes(host)||req.url.includes('/Barrainteractivadeperfumes/bcv.json'))return;
   if (req.url.includes('supabase.co')) return;
 
   if (req.mode === 'navigate' && new URL(req.url).origin === self.location.origin) {
